@@ -9,6 +9,7 @@ import com.wangjin.salon.service.model.form.RechargeActivityForm;
 import com.wangjin.salon.service.model.query.RechargeActivityPageQuery;
 import com.wangjin.salon.service.model.vo.RechargeActivityOptionVO;
 import com.wangjin.salon.service.model.vo.RechargeActivityPageVO;
+import com.wangjin.salon.service.model.vo.RechargeActivityDetailVO;
 import com.wangjin.salon.service.service.RechargeActivityService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -47,7 +48,7 @@ public class RechargeActivityController {
     @Operation(summary = "充值活动表单")
     @GetMapping("/{id}/form")
     @PreAuthorize("hasAuthority('biz:rechargeActivity:view')")
-    public Result<RechargeActivityForm> form(@PathVariable Long id) {
+    public Result<RechargeActivityDetailVO> form(@PathVariable Long id) {
         return Result.success(rechargeActivityService.getForm(id));
     }
 
@@ -64,6 +65,21 @@ public class RechargeActivityController {
     @PreAuthorize("hasAuthority('biz:rechargeActivity:edit')")
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody RechargeActivityForm form) {
         return Result.judge(rechargeActivityService.update(id, form));
+    }
+
+    @Operation(summary = "发布充值活动")
+    @PostMapping("/{id}/publish")
+    @PreventDuplicateResubmit
+    @PreAuthorize("hasAuthority('biz:rechargeActivity:edit')")
+    public Result<Void> publish(@PathVariable Long id) {
+        return Result.judge(rechargeActivityService.publish(id));
+    }
+
+    @Operation(summary = "停用充值活动")
+    @PostMapping("/{id}/disable")
+    @PreAuthorize("hasAuthority('biz:rechargeActivity:edit')")
+    public Result<Void> disable(@PathVariable Long id) {
+        return Result.judge(rechargeActivityService.disable(id));
     }
 
     @Operation(summary = "删除充值活动")

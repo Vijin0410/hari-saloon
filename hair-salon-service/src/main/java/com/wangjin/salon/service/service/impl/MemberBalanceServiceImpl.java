@@ -28,7 +28,7 @@ public class MemberBalanceServiceImpl implements MemberBalanceService {
     private final SalonMemberMapper memberMapper;
     private final SalonMemberBalanceMapper balanceMapper;
     private final SalonMemberBalanceLogMapper balanceLogMapper;
-    private final MemberAssetService memberAssetService;
+    private final com.wangjin.salon.service.service.MemberBalanceBatchService memberBalanceBatchService;
     private final SalonStorePermissionService storePermissionService;
 
     @Override
@@ -65,8 +65,7 @@ public class MemberBalanceServiceImpl implements MemberBalanceService {
         SalonMember member = memberMapper.selectById(memberId);
         Assert.notNull(member, "会员不存在");
         storePermissionService.assertStoreAccessible(member.getStoreId(), "无权限调整该会员余额");
-        memberAssetService.changeBalance(memberId, form.getBalanceType(), form.getChangeAmount(),
-                5, "MANUAL", null, null, form.getRemark());
+        memberBalanceBatchService.adjust(memberId, form.getBalanceType(), form.getChangeAmount(), form.getRemark());
     }
 
     private BigDecimal nz(BigDecimal v) {

@@ -8,6 +8,7 @@ import com.wangjin.common.mybatis.config.MybatisPlusConfig;
 import com.wangjin.common.security.context.LoginUser;
 import com.wangjin.common.security.context.UserContext;
 import com.wangjin.salon.service.config.PayProperties;
+import com.wangjin.salon.service.config.TransactionTemplateConfig;
 import com.wangjin.salon.service.converter.OrderRefundConverterImpl;
 import com.wangjin.salon.service.mapper.*;
 import com.wangjin.salon.service.model.entity.*;
@@ -54,7 +55,7 @@ public class RefundPointsIntegrationTest {
     private OrderService orders;
 
     @Configuration
-    @Import({MybatisPlusConfig.class, MemberAssetServiceImpl.class, RefundPointServiceImpl.class,
+    @Import({MybatisPlusConfig.class, TransactionTemplateConfig.class, MemberAssetServiceImpl.class, RefundPointServiceImpl.class,
             MemberSettingsServiceImpl.class, OrderRefundServiceImpl.class, OrderRefundConfirmExecutor.class,
             OrderRefundConverterImpl.class, OrderServiceImpl.class, OrderPayConfirmExecutor.class})
     @MapperScan({"com.wangjin.salon.service.mapper", "com.wangjin.salon.system.mapper"})
@@ -77,6 +78,8 @@ public class RefundPointsIntegrationTest {
             return mock(com.wangjin.salon.service.service.OrderStaffService.class);
         }
         @Bean MemberLevelService levelService() { return mock(MemberLevelService.class); }
+        @Bean CommissionService commissionService() { return mock(CommissionService.class); }
+        @Bean MemberBalanceBatchService memberBalanceBatchService() { return mock(MemberBalanceBatchService.class); }
         @Bean TenantPayConfigService payConfigService() {
             TenantPayConfigService service = mock(TenantPayConfigService.class);
             SalonTenantPayConfig config=new SalonTenantPayConfig(); config.setSettleType("self_merchant");
@@ -108,6 +111,11 @@ public class RefundPointsIntegrationTest {
             s.execute("INSERT INTO sys_tenant(id,name,code) VALUES(1,'旧店','old'),(2,'旧店2','old2')");
             String migration = Files.readString(Path.of("../sql/migrate-refund-points-toggle.sql"));
             s.execute(migration); s.execute(migration);
+            // Mapper 已包含批次、活动快照与对账新字段，临时库须与当前迁移版本一致。
+            for (String file : List.of("migrate-activity-versioning.sql", "migrate-balance-batches.sql",
+                    "migrate-p7-commission.sql", "migrate-stored-value-recon.sql")) {
+                s.execute(Files.readString(Path.of("../sql/" + file)));
+            }
         }
         context = new AnnotationConfigApplicationContext(Config.class);
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
@@ -198,12 +206,13 @@ public class RefundPointsIntegrationTest {
         OrderPayForm p=new OrderPayForm(); p.setUsePoints(0); p.setCashReceived(money(amount));
         OrderPayForm.OrderPaymentForm r=new OrderPayForm.OrderPaymentForm(); r.setPayMethod(1); r.setAmount(money(amount)); p.setPayments(List.of(r)); return p;
     }
-    @Test public void pendingFailureDoesNotChangePointsAndReleasesQuota() {
+    @Test public void pendingFailureDoesNotChangePointsAndKeepsQuotaUntilOriginalRefundCompletes() {
         long id=order("90",1000,90); long rid=IDS.incrementAndGet();
         jdbc.update("INSERT INTO salon_refund_order(id,tenant_id,store_id,refund_no,order_id,member_id,refund_amount,status) VALUES(?,1,1,?,?,10,45,0)",rid,"R"+rid,id);
         assertThrows(RuntimeException.class,()->refund(id,"45")); assertEquals(90,points());
         assertTrue(confirm.fail(rid,"模拟失败")); assertEquals(90,points());
-        OrderRefundVO r=refund(id,"45"); assertEquals(500,r.getPointRefundPoints().intValue()); assertEquals(545,points());
+        assertThrows(RuntimeException.class,()->refund(id,"45"));
+        OrderRefundVO r=refunds.retry(rid); assertEquals(500,r.getPointRefundPoints().intValue()); assertEquals(545,points());
     }
     @Test public void concurrentFullRefundOnlyOneSucceeds() throws Exception {
         long id=order("90",1000,90); ExecutorService executor=Executors.newFixedThreadPool(2);

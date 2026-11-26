@@ -57,7 +57,7 @@ public class OrderStaffServiceTest {
         SysUserMapper users = mock(SysUserMapper.class);
         service = new OrderStaffServiceImpl(staffMapper, mock(SalonStoreMapper.class), orderMapper,
                 itemMapper, changeMapper, users, mock(SalonStorePermissionService.class),
-                Mappers.getMapper(OrderStaffChangeConverter.class));
+                Mappers.getMapper(OrderStaffChangeConverter.class), mock(com.wangjin.salon.service.service.CommissionService.class));
         order = new SalonOrder();
         order.setId(1L); order.setTenantId(1L); order.setStoreId(10L); order.setStatus(SalonOrder.STATUS_PAID);
         item = item(11L, 101L, 102L);

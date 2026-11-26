@@ -85,6 +85,9 @@ public class OrderPayConfirmExecutor {
                 .set(SalonPayRecord::getPaidAt, params.paidAt())
                 .set(SalonPayRecord::getRawPayload, params.rawPayload())
                 .set(SalonPayRecord::getPayerAmount, RechargePayConfirmExecutor.fenToYuan(params.payerTotalFen()))
+                .set(SalonPayRecord::getMerchantAccountId, record.getMerchantAccountId())
+                .set(SalonPayRecord::getFeeStatus, "PENDING")
+                .set(SalonPayRecord::getReconStatus, "PENDING")
                 .eq(SalonPayRecord::getId, record.getId())
                 .eq(SalonPayRecord::getStatus, SalonPayRecord.STATUS_PENDING));
     }

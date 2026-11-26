@@ -12,8 +12,8 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class PayConfirmDispatcher {
 
-    private final RechargePayConfirmExecutor rechargeExecutor;
-    private final OrderPayConfirmExecutor orderExecutor;
+    private final PayInboxService inboxService;
+    private final PayInboxExecutor inboxExecutor;
 
     /**
      * 确认支付并入账（幂等：重复回调/回调与查单补偿竞争时只入账一次）。
@@ -21,13 +21,8 @@ public class PayConfirmDispatcher {
      * @return true=本次完成入账；false=此前已处理（幂等跳过）
      */
     public boolean confirm(SalonPayRecord record, PayConfirmParams params) {
-        if (record.getBizType() == null) {
-            throw new IllegalArgumentException("支付流水缺少业务类型：" + record.getId());
-        }
-        return switch (record.getBizType()) {
-            case SalonPayRecord.BIZ_TYPE_RECHARGE -> rechargeExecutor.confirm(record, params);
-            case SalonPayRecord.BIZ_TYPE_ORDER -> orderExecutor.confirm(record, params);
-            default -> throw new IllegalArgumentException("不支持的支付业务类型：" + record.getBizType());
-        };
+        Long taskId = inboxService.accept(record, params);
+        try { return inboxExecutor.execute(taskId); }
+        catch (RuntimeException e) { inboxService.failed(taskId); throw e; }
     }
 }

@@ -32,6 +32,8 @@ public class RechargeOrderPageVO {
     private Integer giftFrozen;
     @Schema(description = "命中的充值活动名称")
     private String activityName;
+    @Schema(description = "命中的充值活动发布版本号")
+    private Integer activityVersionNo;
     @Schema(description = "支付方式（字典 pay_method）")
     @Dict(dictCode = "pay_method")
     private Integer payMethod;

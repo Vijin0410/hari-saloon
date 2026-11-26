@@ -3,9 +3,11 @@ package com.wangjin.salon.service.pay;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.wangjin.salon.service.mapper.SalonPayRecordMapper;
+import com.wangjin.salon.service.mapper.SalonPayInboxMapper;
 import com.wangjin.salon.service.mapper.SalonRechargeOrderMapper;
 import com.wangjin.salon.service.mapper.SalonTenantPayConfigMapper;
 import com.wangjin.salon.service.model.entity.SalonPayRecord;
+import com.wangjin.salon.service.model.entity.SalonPayInbox;
 import com.wangjin.salon.service.model.entity.SalonRechargeOrder;
 import com.wangjin.salon.service.model.entity.SalonTenantPayConfig;
 import com.wangjin.salon.system.model.entity.SysTenant;
@@ -14,6 +16,7 @@ import com.wangjin.salon.system.util.TenantContextRunner;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -23,7 +26,7 @@ import java.util.List;
  * <p>
  * 定时逐渠道（{@link PayChannel} 实现）扫本租户 pending 支付流水（下单满 {@link #QUERY_AFTER_MINUTES} 分钟
  * 仍未回调）主动查渠道：支付成功 -> 走与回调同一确认链路（幂等）；渠道侧已关闭/支付失败或超时（二维码过期）-> 流水置 failed。
- * 确认与查单在同一事务语义下由 {@link RechargePayConfirmExecutor} 占坑幂等。
+ * 渠道成功事实由收件箱独立保存，本地确认失败继续补偿，不按二维码超时关闭。
  */
 @Slf4j
 @Service
@@ -43,6 +46,8 @@ public class PayQueryCompensateService {
     private final List<PayChannel> payChannels;
     private final PayConfirmDispatcher confirmDispatcher;
     private final SysTenantService sysTenantService;
+    private final SalonPayInboxMapper inboxMapper;
+    private final TransactionTemplate transactions;
 
     /**
      * 跨租户编排（定时任务入口）：逐启用租户切换上下文执行 {@link #compensateTenant()}。
@@ -102,27 +107,32 @@ public class PayQueryCompensateService {
                 .last("LIMIT " + BATCH_LIMIT));
         int confirmed = 0;
         for (SalonPayRecord record : pendings) {
+            // 已收到可信成功事实的流水交给 Inbox 重试，不能再按二维码状态取消。
+            if (hasVerifiedInbox(record.getId())) continue;
+            ChannelQueryResult result;
             try {
-                ChannelQueryResult result = channel.queryByOutTradeNo(record.getOutTradeNo(), cfg);
-                if (result.isSuccess()) {
-                    confirmDispatcher.confirm(record, new PayConfirmParams(
+                result = channel.queryByOutTradeNo(record.getOutTradeNo(), cfg);
+            } catch (Exception e) {
+                // 网络异常不等于未支付；保留流水，避免漏回调的已收款被当作超时取消。
+                log.warn("查单结果未知，下轮重试 channel={} outTradeNo={}", channel.channel(), record.getOutTradeNo(), e);
+                continue;
+            }
+            if (result.isSuccess()) {
+                try {
+                    record.setMerchantAccountId(cfg.getSubMchId() == null || cfg.getSubMchId().isBlank() ? cfg.getMchId() : cfg.getSubMchId());
+                    boolean changed = confirmDispatcher.confirm(record, new PayConfirmParams(
                             result.transactionId(), result.successTime(),
                             result.totalFen(), result.payerTotalFen(),
                             SalonPayRecord.SOURCE_QUERY_COMPENSATE,
                             JSONUtil.toJsonStr(result)));
-                    confirmed++;
+                    if (changed) confirmed++;
                     log.info("查单补偿确认支付 channel={} outTradeNo={} transactionId={}",
                             channel.channel(), record.getOutTradeNo(), result.transactionId());
-                } else if (isClosed(result.tradeState()) || isTimeout(record)) {
-                    closeRecord(record, "渠道状态：" + result.tradeState());
+                } catch (Exception e) {
+                    log.warn("渠道已支付，本地确认待补偿 channel={} outTradeNo={}", channel.channel(), record.getOutTradeNo(), e);
                 }
-            } catch (Exception e) {
-                // 查单异常（含渠道侧订单不存在）：超时的关闭，否则下一轮再查
-                if (isTimeout(record)) {
-                    closeRecord(record, "查单异常：" + e.getMessage());
-                } else {
-                    log.warn("查单失败，下轮重试 channel={} outTradeNo={}", channel.channel(), record.getOutTradeNo(), e);
-                }
+            } else if (isClosed(result.tradeState()) || ("NOTPAY".equals(result.tradeState()) && isTimeout(record))) {
+                closeRecord(record, "渠道状态：" + result.tradeState());
             }
         }
         return confirmed;
@@ -141,17 +151,28 @@ public class PayQueryCompensateService {
 
     /** 流水关闭：pending -> failed；充值单同步 0->2 已取消（顾客未支付放弃，重新充值会生成新单）；订单保持挂单（收银员可重新发起支付）。若渠道侧后续仍支付成功，回调无 pending 流水不入账，P8 对账处理 */
     private void closeRecord(SalonPayRecord record, String reason) {
-        payRecordMapper.update(null, Wrappers.<SalonPayRecord>lambdaUpdate()
-                .set(SalonPayRecord::getStatus, SalonPayRecord.STATUS_FAILED)
-                .set(SalonPayRecord::getRemark, "超时关闭：" + reason)
-                .eq(SalonPayRecord::getId, record.getId())
-                .eq(SalonPayRecord::getStatus, SalonPayRecord.STATUS_PENDING));
-        if (record.getBizType() != null && record.getBizType() == SalonPayRecord.BIZ_TYPE_RECHARGE) {
-            rechargeOrderMapper.update(null, Wrappers.<SalonRechargeOrder>lambdaUpdate()
-                    .set(SalonRechargeOrder::getStatus, SalonRechargeOrder.STATUS_CANCELLED)
-                    .eq(SalonRechargeOrder::getId, record.getBizId())
-                    .eq(SalonRechargeOrder::getStatus, SalonRechargeOrder.STATUS_PENDING));
-        }
-        log.info("支付流水超时关闭 outTradeNo={} 原因={}", record.getOutTradeNo(), reason);
+        transactions.executeWithoutResult(status -> {
+            // 与 Inbox.accept 使用同一流水行锁，关闭检查和成功事实落库互斥。
+            SalonPayRecord current = payRecordMapper.selectOne(Wrappers.<SalonPayRecord>lambdaQuery()
+                    .eq(SalonPayRecord::getId, record.getId()).last("FOR UPDATE"));
+            if (current == null || !SalonPayRecord.STATUS_PENDING.equals(current.getStatus()) || hasVerifiedInbox(current.getId())) return;
+            int closed = payRecordMapper.update(null, Wrappers.<SalonPayRecord>lambdaUpdate()
+                    .set(SalonPayRecord::getStatus, SalonPayRecord.STATUS_FAILED)
+                    .set(SalonPayRecord::getRemark, "超时关闭：" + reason)
+                    .eq(SalonPayRecord::getId, record.getId())
+                    .eq(SalonPayRecord::getStatus, SalonPayRecord.STATUS_PENDING));
+            if (closed > 0 && record.getBizType() != null && record.getBizType() == SalonPayRecord.BIZ_TYPE_RECHARGE) {
+                rechargeOrderMapper.update(null, Wrappers.<SalonRechargeOrder>lambdaUpdate()
+                        .set(SalonRechargeOrder::getStatus, SalonRechargeOrder.STATUS_CANCELLED)
+                        .eq(SalonRechargeOrder::getId, record.getBizId())
+                        .eq(SalonRechargeOrder::getStatus, SalonRechargeOrder.STATUS_PENDING));
+            }
+            if (closed > 0) log.info("支付流水超时关闭 outTradeNo={} 原因={}", record.getOutTradeNo(), reason);
+        });
+    }
+
+    private boolean hasVerifiedInbox(Long recordId) {
+        return inboxMapper.selectCount(Wrappers.<SalonPayInbox>lambdaQuery()
+                .eq(SalonPayInbox::getPayRecordId, recordId).eq(SalonPayInbox::getVerifyStatus, "VERIFIED")) > 0;
     }
 }

@@ -82,6 +82,10 @@ public class OrderRefundVO {
         private BigDecimal feeAmount;
         @Schema(description = "手续费是否返还（0=否 1=是）")
         private Integer feeReturned;
+        @Schema(description = "实际返还的退款手续费金额（暂无渠道结果时为空）")
+        private BigDecimal returnedFeeAmount;
+        @Schema(description = "退款手续费状态（PENDING/CONFIRMED/ADJUSTED）")
+        private String feeStatus;
         @Schema(description = "备注")
         private String remark;
     }

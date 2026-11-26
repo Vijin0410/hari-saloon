@@ -19,6 +19,8 @@ import { StatCard } from '@/shared/ui/StatCard';
 import { Table, type TableColumn } from '@/shared/ui/Table';
 import { useDebounce } from '@/shared/hooks/useDebounce';
 import { formatCurrency } from '@/shared/lib/format';
+import { RechargeRefundDrawer } from '@/features/recharge/ui/RechargeRefundDrawer';
+import { useAuthStore } from '@/store/useAuthStore';
 
 const PAGE_SIZE = 10;
 
@@ -133,6 +135,7 @@ function RechargeDetailDrawer({ id, onClose }: { id: string | null; onClose: () 
 }
 
 export function RechargeRecordPage() {
+  const hasPermission = useAuthStore((state) => state.hasPermission);
   const [rows, setRows] = useState<RechargeOrderPageVO[]>([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
@@ -142,6 +145,7 @@ export function RechargeRecordPage() {
   const [status, setStatus] = useState('');
   const debounced = useDebounce(keyword, 300);
   const [detailId, setDetailId] = useState<string | null>(null);
+  const [refundRechargeId, setRefundRechargeId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -198,6 +202,7 @@ export function RechargeRecordPage() {
     { title: '门店', render: (r) => r.storeName ?? '暂无' },
     { title: '操作人', render: (r) => r.operatorName ?? '暂无' },
     { title: '充值时间', render: (r) => r.createTime ?? '暂无' },
+    { title: '操作', render: (r) => r.status === 1 && hasPermission('biz:recharge:refund') ? <Button size="sm" variant="soft" onClick={() => setRefundRechargeId(String(r.id))}>退卡/退款</Button> : '暂无' },
   ];
 
   return (
@@ -257,6 +262,7 @@ export function RechargeRecordPage() {
       <Pagination pageNum={pageNum} pageSize={PAGE_SIZE} total={total} onChange={setPageNum} />
 
       <RechargeDetailDrawer id={detailId} onClose={() => setDetailId(null)} />
+      <RechargeRefundDrawer rechargeId={refundRechargeId} onClose={() => setRefundRechargeId(null)} onChanged={() => { void load(); }} />
     </div>
   );
 }

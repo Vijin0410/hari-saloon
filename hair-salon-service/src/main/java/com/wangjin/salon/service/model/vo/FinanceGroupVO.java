@@ -29,4 +29,15 @@ public class FinanceGroupVO {
 
     @Schema(description = "充值本金")
     private BigDecimal rechargeAmount;
+
+    @Schema(description = "权益面额（已扣当期退款）")
+    private BigDecimal faceAmount;
+    @Schema(description = "费前消费收入（已扣当期退款）")
+    private BigDecimal grossRevenue;
+    @Schema(description = "已确认部分消费净收入")
+    private BigDecimal confirmedNetRevenue;
+    @Schema(description = "费后消费净收入（存在待确认项时为空）")
+    private BigDecimal netRevenue;
+    @Schema(description = "净值待确认金额")
+    private BigDecimal pendingAmount;
 }

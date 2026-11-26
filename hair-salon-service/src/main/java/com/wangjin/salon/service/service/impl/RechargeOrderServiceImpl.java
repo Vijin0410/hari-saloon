@@ -3,6 +3,7 @@ package com.wangjin.salon.service.service.impl;
 import cn.hutool.core.lang.Assert;
 import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.util.RandomUtil;
+import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wangjin.common.exception.BizException;
@@ -30,6 +31,9 @@ import com.wangjin.salon.service.pay.PayChannel;
 import com.wangjin.salon.service.pay.PayPrepayCommand;
 import com.wangjin.salon.service.pay.WxpayChannelService;
 import com.wangjin.salon.service.service.MemberAssetService;
+import com.wangjin.salon.service.service.MemberBalanceBatchService;
+import com.wangjin.salon.service.service.CommissionService;
+import com.wangjin.salon.service.service.OrderStaffService;
 import com.wangjin.salon.service.service.MemberLevelService;
 import com.wangjin.salon.service.service.RechargeActivityService;
 import com.wangjin.salon.service.service.RechargeOrderService;
@@ -59,6 +63,9 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
     private final SalonMemberMapper memberMapper;
     private final SalonMemberLevelMapper levelMapper;
     private final MemberAssetService memberAssetService;
+    private final MemberBalanceBatchService memberBalanceBatchService;
+    private final CommissionService commissionService;
+    private final OrderStaffService orderStaffService;
     private final MemberLevelService memberLevelService;
     private final RechargeActivityService rechargeActivityService;
     private final SalonStorePermissionService storePermissionService;
@@ -103,6 +110,8 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         vo.setPayTime(order.getPayTime());
         vo.setStoreId(order.getStoreId());
         vo.setActivityId(order.getActivityId());
+        vo.setActivityVersionNo(order.getActivityVersionNo());
+        vo.setActivitySnapshot(order.getActivitySnapshot());
         return vo;
     }
 
@@ -123,6 +132,7 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         SalonMember member = memberMapper.selectById(form.getMemberId());
         Assert.notNull(member, "会员不存在");
         storePermissionService.assertStoreAccessible(member.getStoreId(), "无权限为该会员充值");
+        assertSalesStaff(member.getStoreId(), form.getSalesStaffId());
 
         RechargePreviewVO plan = calcGiftPlan(member, form.getAmount());
         LocalDateTime now = LocalDateTime.now();
@@ -131,6 +141,8 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         order.setRechargeNo(generateNo());
         order.setMemberId(member.getId());
         order.setActivityId(plan.getActivityId());
+        order.setActivityVersionNo(plan.getActivityVersionNo());
+        order.setActivitySnapshot(plan.getActivitySnapshot());
         order.setPrincipalAmount(form.getAmount());
         order.setGiftAmount(plan.getGiftAmount());
         order.setGiftSource(plan.getGiftSource());
@@ -140,6 +152,7 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         order.setStatus(SalonRechargeOrder.STATUS_PAID);
         order.setPayTime(now);
         order.setOperatorId(SecurityUtils.getUserId());
+        order.setSalesStaffId(form.getSalesStaffId());
         order.setRemark(form.getRemark());
         rechargeOrderMapper.insert(order);
         settleRecharge(order);
@@ -164,6 +177,7 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         SalonMember member = memberMapper.selectById(form.getMemberId());
         Assert.notNull(member, "会员不存在");
         storePermissionService.assertStoreAccessible(member.getStoreId(), "无权限为该会员充值");
+        assertSalesStaff(member.getStoreId(), form.getSalesStaffId());
 
         SalonTenantPayConfig payConfig = tenantPayConfigService.requireActiveConfig(channel);
         PayChannel payChannel = payChannels.stream()
@@ -176,6 +190,8 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         order.setRechargeNo(generateNo());
         order.setMemberId(member.getId());
         order.setActivityId(plan.getActivityId());
+        order.setActivityVersionNo(plan.getActivityVersionNo());
+        order.setActivitySnapshot(plan.getActivitySnapshot());
         order.setPrincipalAmount(form.getAmount());
         order.setGiftAmount(plan.getGiftAmount());
         order.setGiftSource(plan.getGiftSource());
@@ -184,6 +200,7 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         // 扫码模式：待支付，入账由回调/查单补偿驱动（RechargePayConfirmExecutor）
         order.setStatus(SalonRechargeOrder.STATUS_PENDING);
         order.setOperatorId(SecurityUtils.getUserId());
+        order.setSalesStaffId(form.getSalesStaffId());
         order.setRemark(form.getRemark());
         rechargeOrderMapper.insert(order);
 
@@ -251,24 +268,7 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
 
     @Override
     public int unfreezeDue() {
-        LocalDateTime monthStart = YearMonth.now().atDay(1).atStartOfDay();
-        List<SalonRechargeOrder> dueOrders = rechargeOrderMapper.selectList(
-                Wrappers.<SalonRechargeOrder>lambdaQuery()
-                        .eq(SalonRechargeOrder::getGiftFrozen, 1)
-                        .isNull(SalonRechargeOrder::getUnfrozenTime)
-                        .lt(SalonRechargeOrder::getCreateTime, monthStart)
-                        .gt(SalonRechargeOrder::getGiftAmount, BigDecimal.ZERO));
-        int count = 0;
-        for (SalonRechargeOrder order : dueOrders) {
-            try {
-                if (unfreezeExecutor.unfreeze(order)) {
-                    count++;
-                }
-            } catch (Exception e) {
-                log.warn("充值赠送解冻失败 rechargeNo={}", order.getRechargeNo(), e);
-            }
-        }
-        return count;
+        return memberBalanceBatchService.processDue();
     }
 
     @Override
@@ -293,23 +293,14 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
      */
     @Override
     public void settleRecharge(SalonRechargeOrder order) {
-        String bizNo = order.getRechargeNo();
-        memberAssetService.changeBalance(order.getMemberId(), BUCKET_PRINCIPAL, order.getPrincipalAmount(),
-                CT_RECHARGE, "RECHARGE", order.getId(), bizNo, order.getRemark());
-        BigDecimal gift = order.getGiftAmount();
-        if (gift != null && gift.compareTo(BigDecimal.ZERO) > 0) {
-            memberAssetService.changeBalance(order.getMemberId(), BUCKET_GIFT, gift,
-                    CT_RECHARGE_GIFT, "RECHARGE", order.getId(), bizNo, "充值赠送");
-            if (order.getGiftFrozen() != null && order.getGiftFrozen() == 1) {
-                memberAssetService.changeBalance(order.getMemberId(), BUCKET_FROZEN, gift,
-                        CT_FREEZE, "RECHARGE", order.getId(), bizNo, "活动赠送冻结至次月");
-            }
-        }
+        // 余额桶与批次在同一领域服务内原子写入；充值单幂等确认只允许建立一次批次。
+        memberBalanceBatchService.createRechargeBatch(order);
         // 累计充值（本金口径）+ 等级升级检查
         memberMapper.update(null, Wrappers.<SalonMember>lambdaUpdate()
                 .setSql("total_recharge_amount = COALESCE(total_recharge_amount, 0) + " + order.getPrincipalAmount())
                 .eq(SalonMember::getId, order.getMemberId()));
         memberLevelService.checkAndUpgrade(order.getMemberId());
+        commissionService.accrueRecharge(order);
     }
 
     /** 赠送计算：活动优先（门槛最高档），无活动走会员等级 rechargeGiftRate 兜底（向下取整到分） */
@@ -318,13 +309,20 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         vo.setGiftAmount(BigDecimal.ZERO);
         vo.setGiftSource(SalonRechargeOrder.GIFT_SOURCE_NONE);
         vo.setGiftFrozen(0);
-        SalonRechargeActivity activity = rechargeActivityService.matchBest(amount);
+        SalonRechargeActivity activity = rechargeActivityService.matchBest(amount, member.getStoreId());
         if (activity != null) {
             vo.setActivityId(activity.getId());
             vo.setActivityName(activity.getName());
-            vo.setGiftAmount(activity.getGiftAmount());
+            BigDecimal gift = "RATE".equals(activity.getGiftMode())
+                    ? amount.multiply(activity.getGiftRate()).setScale(2, RoundingMode.DOWN) : activity.getGiftAmount();
+            if (activity.getGiftCap() != null && "RATE".equals(activity.getGiftMode())) {
+                gift = gift.min(activity.getGiftCap());
+            }
+            vo.setGiftAmount(gift);
             vo.setGiftSource(SalonRechargeOrder.GIFT_SOURCE_ACTIVITY);
-            vo.setGiftFrozen(1);
+            vo.setGiftFrozen(activity.getFreezeMode() != null && !"NONE".equals(activity.getFreezeMode()) ? 1 : 0);
+            vo.setActivityVersionNo(activity.getVersionNo());
+            vo.setActivitySnapshot(JSONUtil.toJsonStr(activity));
             return vo;
         }
         if (member.getLevelId() != null) {
@@ -341,5 +339,11 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
     /** 充值单号：RC+yyMMddHHmmss+3位随机。ponytail: 展示用无唯一约束，P10 编号规则服务落地时统一替换 */
     private String generateNo() {
         return "RC" + DateUtil.format(new java.util.Date(), "yyMMddHHmmss") + RandomUtil.randomNumbers(3);
+    }
+
+    private void assertSalesStaff(Long storeId, Long staffId) {
+        if (staffId != null && orderStaffService.listOptions(storeId).stream().noneMatch(option -> staffId.equals(option.getId()))) {
+            throw new BizException("销售员工已停用或不属于该门店");
+        }
     }
 }

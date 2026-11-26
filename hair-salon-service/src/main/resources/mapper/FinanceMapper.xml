@@ -13,7 +13,7 @@
 
     <!-- 消费、充值、成功退款分别按支付/到账/退款成功时间归属。 -->
     <sql id="ledgerCte">
-        WITH events AS (
+        WITH raw_events AS (
             SELECT
                 o.id, o.tenant_id, o.store_id, 'ORDER'::text AS kind,
                 o.order_no AS biz_no, NULL::text AS related_no, o.member_id,
@@ -55,7 +55,102 @@
             WHERE f.deleted = 0 AND f.status = 1
                 AND f.success_time &gt;= #{q.startTime} AND f.success_time &lt; #{q.endTime}
                 <include refid="scope"/>
+            UNION ALL
+            SELECT p.id, f.tenant_id, f.store_id, 'CHANNEL_REFUND', f.refund_no, f.order_no,
+                f.member_id, COALESCE(p.channel_success_time,f.success_time), p.amount, 0,
+                p.amount, 0, f.create_by
+            FROM salon_refund_payment p
+            JOIN salon_refund_order f ON f.id=p.refund_id AND f.tenant_id=p.tenant_id
+            WHERE p.deleted=0 AND f.deleted=0 AND p.channel IS NOT NULL AND p.channel_status='success'
+                AND COALESCE(p.channel_success_time,f.success_time) &gt;= #{q.startTime}
+                AND COALESCE(p.channel_success_time,f.success_time) &lt; #{q.endTime}
+                AND f.store_id IN
+                <foreach collection="q.allowedStoreIds" item="storeId" open="(" separator="," close=")">#{storeId}</foreach>
+            UNION ALL
+            SELECT rr.id, rr.tenant_id, rr.store_id, 'RECHARGE_REFUND', rr.refund_no, r.recharge_no,
+                rr.member_id, rr.success_time, rr.principal_amount, rr.gift_amount,
+                rr.principal_amount, 0, rr.create_by
+            FROM salon_recharge_refund rr
+            JOIN salon_recharge_order r ON r.id=rr.recharge_order_id AND r.tenant_id=rr.tenant_id
+            WHERE rr.deleted=0 AND rr.status='SUCCESS'
+                AND rr.success_time &gt;= #{q.startTime} AND rr.success_time &lt; #{q.endTime}
+                AND rr.store_id IN
+                <foreach collection="q.allowedStoreIds" item="storeId" open="(" separator="," close=")">#{storeId}</foreach>
+            ), batch_values AS (
+            SELECT tenant_id, direction, CASE WHEN direction='CONSUME' THEN order_id ELSE refund_id END AS biz_id,
+                SUM(principal_amount) principal_amount, SUM(gift_amount) gift_payment_amount,
+                COALESCE(SUM(net_value_amount),0) net_value,
+                COALESCE(SUM(principal_amount) FILTER (WHERE net_value_amount IS NULL),0) pending_amount
+            FROM salon_balance_allocation WHERE deleted=0 AND direction IN ('CONSUME','REFUND')
+            GROUP BY tenant_id,direction,CASE WHEN direction='CONSUME' THEN order_id ELSE refund_id END
+        ), direct_sources AS (
+            SELECT tenant_id,biz_type,biz_id,SUM(amount) scan_amount,
+                COALESCE(SUM(COALESCE(merchant_gross_amount,amount)),0) gross_amount,
+                COALESCE(SUM(merchant_amount),0) net_amount,
+                COALESCE(SUM(fee_amount),0) fee_amount,
+                COALESCE(SUM(amount) FILTER (WHERE merchant_amount IS NULL),0) pending_amount
+            FROM salon_pay_record WHERE deleted=0 AND status IN ('paid','refunded')
+            GROUP BY tenant_id,biz_type,biz_id
+            UNION ALL
+            SELECT p.tenant_id,2,p.order_id,SUM(p.amount-COALESCE(r.amount,0)),
+                SUM(p.amount-COALESCE(r.amount,0)),0::numeric,0::numeric,SUM(p.amount-COALESCE(r.amount,0))
+            FROM (
+                SELECT tenant_id,order_id,pay_method,SUM(amount) amount
+                FROM salon_order_payment WHERE deleted=0 AND pay_method IN (2,3,4,8)
+                GROUP BY tenant_id,order_id,pay_method
+            ) p LEFT JOIN (
+                SELECT tenant_id,biz_id,CASE channel WHEN 'wxpay' THEN 2 WHEN 'alipay' THEN 3 ELSE 8 END pay_method,SUM(amount) amount
+                FROM salon_pay_record WHERE deleted=0 AND biz_type=2 AND status IN ('paid','refunded')
+                GROUP BY tenant_id,biz_id,CASE channel WHEN 'wxpay' THEN 2 WHEN 'alipay' THEN 3 ELSE 8 END
+            ) r ON r.tenant_id=p.tenant_id AND r.biz_id=p.order_id AND r.pay_method=p.pay_method
+            WHERE p.amount &gt; COALESCE(r.amount,0) GROUP BY p.tenant_id,p.order_id
+            UNION ALL
+            SELECT f.tenant_id,-1 AS biz_type,p.refund_id AS biz_id,SUM(p.amount),SUM(p.amount),
+                SUM(CASE WHEN p.pay_method=1 THEN p.amount
+                         WHEN p.returned_fee_amount IS NOT NULL THEN p.amount-p.returned_fee_amount ELSE 0 END),
+                0::numeric, COALESCE(SUM(p.amount) FILTER (WHERE p.pay_method!=1 AND p.returned_fee_amount IS NULL),0)
+            FROM salon_refund_payment p JOIN salon_refund_order f ON f.id=p.refund_id AND f.tenant_id=p.tenant_id
+            WHERE p.deleted=0 AND f.deleted=0 AND f.status=1 AND p.pay_method IN (1,2,3,4,8)
+            GROUP BY f.tenant_id,p.refund_id
+        ), direct_values AS (
+            SELECT tenant_id,biz_type,biz_id,SUM(scan_amount) scan_amount,SUM(gross_amount) gross_amount,
+                SUM(net_amount) net_amount,SUM(fee_amount) fee_amount,SUM(pending_amount) pending_amount
+            FROM direct_sources GROUP BY tenant_id,biz_type,biz_id
+        ), events AS (
+            SELECT e.id,e.tenant_id,e.store_id,e.kind,e.biz_no,e.related_no,e.member_id,e.event_time,e.amount,e.gift_amount,
+                CASE WHEN e.kind='REFUND' THEN e.external_amount-COALESCE((
+                    SELECT SUM(p.amount) FROM salon_refund_payment p
+                    WHERE p.refund_id=e.id AND p.tenant_id=e.tenant_id AND p.deleted=0
+                        AND p.channel IS NOT NULL AND p.channel_status='success'
+                ),0) ELSE e.external_amount END external_amount,
+                e.point_amount,e.operator_id,
+                CASE WHEN e.kind IN ('ORDER','REFUND') THEN e.amount+e.point_amount ELSE 0 END AS face_amount,
+                COALESCE(b.principal_amount,0) principal_amount,
+                COALESCE(b.gift_payment_amount,0) gift_payment_amount,
+                CASE WHEN e.kind NOT IN ('ORDER','REFUND') THEN 0 ELSE
+                    e.external_amount-COALESCE(d.scan_amount,0)+COALESCE(d.gross_amount,0)
+                    +COALESCE(b.principal_amount,0) END AS gross_revenue,
+                CASE WHEN e.kind NOT IN ('ORDER','REFUND') THEN 0 ELSE
+                    e.external_amount-COALESCE(d.scan_amount,0)+COALESCE(d.net_amount,0)
+                    +COALESCE(b.net_value,0) END AS confirmed_net_revenue,
+                COALESCE(b.pending_amount,0)+COALESCE(d.pending_amount,0) AS pending_amount,
+                COALESCE(d.fee_amount,0) AS channel_fee
+            FROM raw_events e
+            LEFT JOIN batch_values b ON b.tenant_id=e.tenant_id AND b.biz_id=e.id
+                AND b.direction=CASE WHEN e.kind='ORDER' THEN 'CONSUME' WHEN e.kind='REFUND' THEN 'REFUND' ELSE '' END
+            LEFT JOIN direct_values d ON d.tenant_id=e.tenant_id AND d.biz_id=e.id
+                AND d.biz_type=CASE WHEN e.kind='ORDER' THEN 2 WHEN e.kind='RECHARGE' THEN 1 WHEN e.kind='REFUND' THEN -1 ELSE -2 END
+        ), asset_balances AS (
+            SELECT balance_type,
+                COALESCE(SUM(change_amount) FILTER (WHERE create_time &lt; #{q.startTime}),0) opening,
+                COALESCE(SUM(change_amount) FILTER (WHERE create_time &gt;= #{q.startTime}),0) change,
+                COALESCE(SUM(change_amount),0) closing
+            FROM salon_member_balance_log
+            WHERE deleted=0 AND tenant_id=#{q.tenantId} AND create_time &lt; #{q.endTime}
+                <include refid="scope"/>
+            GROUP BY balance_type
         )
+
     </sql>
 
     <sql id="visibleStoreFilter">
@@ -107,11 +202,12 @@
                 ELSE 0
             END), 0) AS net_consumption,
             COALESCE(SUM(amount) FILTER (WHERE kind = 'RECHARGE'), 0) AS recharge_amount,
-            COALESCE(SUM(gift_amount), 0) AS recharge_gift,
-            COALESCE(SUM(external_amount) FILTER (WHERE kind != 'REFUND'), 0) AS external_inflow,
-            COALESCE(SUM(external_amount) FILTER (WHERE kind = 'REFUND'), 0) AS external_refund,
+            COALESCE(SUM(gift_amount) FILTER (WHERE kind='RECHARGE'), 0) AS recharge_gift,
+            COALESCE(SUM(amount) FILTER (WHERE kind='RECHARGE_REFUND'), 0) AS recharge_refund_amount,
+            COALESCE(SUM(external_amount) FILTER (WHERE kind IN ('ORDER','RECHARGE')), 0) AS external_inflow,
+            COALESCE(SUM(external_amount) FILTER (WHERE kind IN ('REFUND','RECHARGE_REFUND','CHANNEL_REFUND')), 0) AS external_refund,
             COALESCE(SUM(CASE
-                WHEN kind = 'REFUND' THEN -external_amount
+                WHEN kind IN ('REFUND','RECHARGE_REFUND','CHANNEL_REFUND') THEN -external_amount
                 ELSE external_amount
             END), 0) AS net_cashflow,
             COALESCE(SUM(point_amount) FILTER (WHERE kind = 'ORDER'), 0) AS point_amount,
@@ -141,8 +237,43 @@
                 WHERE deleted = 0 AND balance_type = 1 AND create_time &lt; #{q.endTime}
                     <include refid="scope"/>
             ) AS principal_closing,
+            COALESCE((SELECT opening FROM asset_balances WHERE balance_type=2),0) gift_opening,
+            COALESCE((SELECT change FROM asset_balances WHERE balance_type=2),0) gift_change,
+            COALESCE((SELECT closing FROM asset_balances WHERE balance_type=2),0) gift_closing,
+            COALESCE((SELECT opening FROM asset_balances WHERE balance_type=3),0) frozen_opening,
+            COALESCE((SELECT change FROM asset_balances WHERE balance_type=3),0) frozen_change,
+            COALESCE((SELECT closing FROM asset_balances WHERE balance_type=3),0) frozen_closing,
+            COALESCE((SELECT SUM(CASE WHEN balance_type=3 THEN -opening ELSE opening END) FROM asset_balances),0) available_opening,
+            COALESCE((SELECT SUM(CASE WHEN balance_type=3 THEN -change ELSE change END) FROM asset_balances),0) available_change,
+            COALESCE((SELECT SUM(CASE WHEN balance_type=3 THEN -closing ELSE closing END) FROM asset_balances),0) available_closing,
+            COALESCE(SUM(face_amount) FILTER (WHERE kind='ORDER'),0) face_amount,
+            COALESCE(SUM(face_amount) FILTER (WHERE kind='REFUND'),0) refund_face_amount,
+            COALESCE(SUM(CASE WHEN kind='REFUND' THEN -principal_amount ELSE principal_amount END),0) principal_consumed,
+            COALESCE(SUM(CASE WHEN kind='REFUND' THEN -gift_payment_amount ELSE gift_payment_amount END),0) gift_consumed,
+            COALESCE(SUM(CASE WHEN kind='REFUND' THEN -gross_revenue ELSE gross_revenue END),0) gross_revenue,
+            COALESCE(SUM(CASE WHEN kind='REFUND' THEN -confirmed_net_revenue ELSE confirmed_net_revenue END),0) confirmed_net_revenue,
+            CASE WHEN COALESCE(SUM(pending_amount) FILTER (WHERE kind!='RECHARGE'),0)=0 THEN
+                COALESCE(SUM(CASE WHEN kind='REFUND' THEN -confirmed_net_revenue ELSE confirmed_net_revenue END),0) END net_revenue,
+            COALESCE(SUM(pending_amount) FILTER (WHERE kind!='RECHARGE'),0) pending_amount,
+            COALESCE(SUM(channel_fee),0) channel_fee,
+            (SELECT COALESCE(SUM(p.merchant_amount),0) FROM salon_pay_record p
+              JOIN raw_events re ON re.tenant_id=p.tenant_id AND re.id=p.biz_id
+               AND p.biz_type=CASE WHEN re.kind='ORDER' THEN 2 WHEN re.kind='RECHARGE' THEN 1 ELSE -1 END
+              WHERE p.deleted=0 AND p.status IN ('paid','refunded') AND p.recon_status='RECONCILED') reconciled_transaction_net,
+            (SELECT COALESCE(SUM(p.amount),0) FROM salon_pay_record p
+              JOIN raw_events re ON re.tenant_id=p.tenant_id AND re.id=p.biz_id
+               AND p.biz_type=CASE WHEN re.kind='ORDER' THEN 2 WHEN re.kind='RECHARGE' THEN 1 ELSE -1 END
+              WHERE p.deleted=0 AND p.status IN ('paid','refunded') AND p.recon_status!='RECONCILED') unreconciled_amount,
+            (SELECT SUM(platform_settle_amount) FROM salon_recon_statement_batch
+              WHERE deleted=0 AND tenant_id=#{q.tenantId} AND status='MATCHED'
+                AND statement_date &gt;= #{q.startDate} AND statement_date &lt;= #{q.endDate}
+                <include refid="scope"/>) platform_settle_amount,
+            (SELECT SUM(bank_settle_amount) FROM salon_recon_statement_batch
+              WHERE deleted=0 AND tenant_id=#{q.tenantId} AND status='MATCHED'
+                AND statement_date &gt;= #{q.startDate} AND statement_date &lt;= #{q.endDate}
+                <include refid="scope"/>) bank_settle_amount,
             md5(COALESCE(string_agg(
-                concat_ws(':', kind, id, event_time, amount, gift_amount, external_amount, point_amount),
+                concat_ws(':', kind, id, event_time, amount, gift_amount, external_amount, point_amount, principal_amount, gift_payment_amount, gross_revenue, confirmed_net_revenue, pending_amount, channel_fee),
                 ',' ORDER BY kind, id
             ), '')) AS fingerprint
         FROM events
@@ -164,7 +295,15 @@
             SELECT p.pay_method, 0, 0, p.amount
             FROM salon_refund_payment p
             JOIN events e ON e.kind = 'REFUND' AND e.id = p.refund_id AND e.tenant_id = p.tenant_id
-            WHERE p.deleted = 0
+            WHERE p.deleted = 0 AND p.channel IS NULL
+            UNION ALL
+            SELECT p.pay_method,0,0,p.amount
+            FROM salon_refund_payment p
+            JOIN events e ON e.kind='CHANNEL_REFUND' AND e.id=p.id AND e.tenant_id=p.tenant_id
+            UNION ALL
+            SELECT rr.pay_method, 0, 0, rr.principal_amount
+            FROM salon_recharge_refund rr
+            JOIN events e ON e.kind='RECHARGE_REFUND' AND e.id=rr.id AND e.tenant_id=rr.tenant_id
             UNION ALL
             SELECT 7, 0, 0, e.point_amount
             FROM events e
@@ -189,7 +328,13 @@
             COUNT(e.id) FILTER (WHERE e.kind = 'ORDER') AS count,
             COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'ORDER'), 0) AS amount,
             COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'REFUND'), 0) AS refund_amount,
-            COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'RECHARGE'), 0) AS recharge_amount
+            COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'RECHARGE'), 0) AS recharge_amount,
+            COALESCE(SUM(CASE WHEN e.kind='ORDER' THEN e.face_amount WHEN e.kind='REFUND' THEN -e.face_amount ELSE 0 END),0) face_amount,
+            COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.gross_revenue ELSE e.gross_revenue END),0) gross_revenue,
+            COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.confirmed_net_revenue ELSE e.confirmed_net_revenue END),0) confirmed_net_revenue,
+            COALESCE(SUM(e.pending_amount) FILTER (WHERE e.kind!='RECHARGE'),0) pending_amount,
+            CASE WHEN COALESCE(SUM(e.pending_amount) FILTER (WHERE e.kind!='RECHARGE'),0)=0 THEN
+                COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.confirmed_net_revenue ELSE e.confirmed_net_revenue END),0) END net_revenue
         FROM generate_series(
             <choose>
                 <when test="q.trendPeriod == 'MONTH'">
@@ -218,7 +363,13 @@
             COUNT(e.id) FILTER (WHERE e.kind = 'ORDER') AS count,
             COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'ORDER'), 0) AS amount,
             COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'REFUND'), 0) AS refund_amount,
-            COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'RECHARGE'), 0) AS recharge_amount
+            COALESCE(SUM(e.amount) FILTER (WHERE e.kind = 'RECHARGE'), 0) AS recharge_amount,
+            COALESCE(SUM(CASE WHEN e.kind='ORDER' THEN e.face_amount WHEN e.kind='REFUND' THEN -e.face_amount ELSE 0 END),0) face_amount,
+            COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.gross_revenue ELSE e.gross_revenue END),0) gross_revenue,
+            COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.confirmed_net_revenue ELSE e.confirmed_net_revenue END),0) confirmed_net_revenue,
+            COALESCE(SUM(e.pending_amount) FILTER (WHERE e.kind!='RECHARGE'),0) pending_amount,
+            CASE WHEN COALESCE(SUM(e.pending_amount) FILTER (WHERE e.kind!='RECHARGE'),0)=0 THEN
+                COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.confirmed_net_revenue ELSE e.confirmed_net_revenue END),0) END net_revenue
         FROM salon_store s
         LEFT JOIN events e ON e.store_id = s.id AND e.tenant_id = s.tenant_id
         WHERE s.deleted = 0 AND s.id IN
@@ -229,30 +380,68 @@
         ORDER BY amount DESC, s.id
     </select>
 
-    <!-- 当前退款仅按金额记录，项目排行保留退款前金额，不能直接作为提成基数。 -->
+    <!-- PostgreSQL：整单收入使用累计边界取分，行差额相加严格等于整单；储值取原行批次分配。 -->
     <select id="items" resultType="com.wangjin.salon.service.model.vo.FinanceGroupVO">
-        <include refid="ledgerCte"/>
-        SELECT
-            i.item_id AS entity_id, i.tenant_id, i.item_name AS label,
-            SUM(i.quantity) AS count, SUM(i.subtotal) AS amount,
-            0::numeric AS refund_amount, 0::numeric AS recharge_amount
-        FROM salon_order_item i
-        JOIN events e ON e.kind = 'ORDER' AND e.id = i.order_id AND e.tenant_id = i.tenant_id
-        WHERE i.deleted = 0 AND i.item_type = #{type}
-        GROUP BY i.tenant_id, i.item_id, i.item_name
-        ORDER BY amount DESC, i.item_id
-        LIMIT 20
+        <include refid="ledgerCte"/>, line_weights AS (
+            SELECT i.*,SUM(i.subtotal) OVER (PARTITION BY i.tenant_id,i.order_id) total,
+                SUM(i.subtotal) OVER (PARTITION BY i.tenant_id,i.order_id ORDER BY i.id) cumulative
+            FROM salon_order_item i WHERE i.deleted=0
+        ), line_values AS (
+            SELECT i.*,e.kind,
+                CASE WHEN i.total=0 THEN 0 ELSE
+                  ROUND(e.face_amount*i.cumulative/i.total,2)-ROUND(e.face_amount*(i.cumulative-i.subtotal)/i.total,2) END face,
+                CASE WHEN i.total=0 THEN 0 ELSE
+                  ROUND((e.gross_revenue-e.principal_amount)*i.cumulative/i.total,2)-ROUND((e.gross_revenue-e.principal_amount)*(i.cumulative-i.subtotal)/i.total,2) END
+                  +COALESCE(a.principal_amount,0) gross,
+                CASE WHEN i.total=0 THEN 0 ELSE
+                  ROUND((e.confirmed_net_revenue-COALESCE(b.net_value,0))*i.cumulative/i.total,2)-ROUND((e.confirmed_net_revenue-COALESCE(b.net_value,0))*(i.cumulative-i.subtotal)/i.total,2) END
+                  +COALESCE(a.net_value,0) net,
+                CASE WHEN i.total=0 THEN 0 ELSE
+                  ROUND((e.pending_amount-COALESCE(b.pending_amount,0))*i.cumulative/i.total,2)-ROUND((e.pending_amount-COALESCE(b.pending_amount,0))*(i.cumulative-i.subtotal)/i.total,2) END
+                  +COALESCE(a.pending_amount,0) pending
+            FROM line_weights i JOIN events e ON e.tenant_id=i.tenant_id
+                AND ((e.kind='ORDER' AND e.id=i.order_id) OR (e.kind='REFUND' AND EXISTS
+                    (SELECT 1 FROM salon_refund_order f WHERE f.id=e.id AND f.tenant_id=e.tenant_id AND f.order_id=i.order_id)))
+            LEFT JOIN batch_values b ON b.tenant_id=e.tenant_id AND b.biz_id=e.id
+                AND b.direction=CASE WHEN e.kind='ORDER' THEN 'CONSUME' ELSE 'REFUND' END
+            LEFT JOIN (
+                SELECT tenant_id,order_item_id,direction,CASE WHEN direction='CONSUME' THEN order_id ELSE refund_id END biz_id,
+                    SUM(principal_amount) principal_amount,COALESCE(SUM(net_value_amount),0) net_value,
+                    COALESCE(SUM(principal_amount) FILTER (WHERE net_value_amount IS NULL),0) pending_amount
+                FROM salon_balance_allocation WHERE deleted=0 GROUP BY tenant_id,order_item_id,direction,
+                    CASE WHEN direction='CONSUME' THEN order_id ELSE refund_id END
+            ) a ON a.tenant_id=e.tenant_id AND a.order_item_id=i.id AND a.biz_id=e.id
+                AND a.direction=CASE WHEN e.kind='ORDER' THEN 'CONSUME' ELSE 'REFUND' END
+            WHERE i.item_type=#{type}
+        )
+        SELECT item_id entity_id,tenant_id,item_name label,
+            COALESCE(SUM(quantity) FILTER (WHERE kind='ORDER'),0) count,
+            COALESCE(SUM(face) FILTER (WHERE kind='ORDER'),0) amount,
+            COALESCE(SUM(face) FILTER (WHERE kind='REFUND'),0) refund_amount,0::numeric recharge_amount,
+            SUM(CASE WHEN kind='REFUND' THEN -face ELSE face END) face_amount,
+            SUM(CASE WHEN kind='REFUND' THEN -gross ELSE gross END) gross_revenue,
+            SUM(CASE WHEN kind='REFUND' THEN -net ELSE net END) confirmed_net_revenue,
+            SUM(pending) pending_amount,
+            CASE WHEN SUM(pending)=0 THEN SUM(CASE WHEN kind='REFUND' THEN -net ELSE net END) END net_revenue
+        FROM line_values GROUP BY item_id,tenant_id,item_name ORDER BY gross_revenue DESC,item_id LIMIT 20
     </select>
 
     <select id="members" resultType="com.wangjin.salon.service.model.vo.FinanceGroupVO">
         <include refid="ledgerCte"/>
         SELECT
             e.member_id AS entity_id, e.tenant_id, COALESCE(m.name, '已删除会员') AS label,
-            COUNT(*) AS count, SUM(e.amount) AS amount,
-            0::numeric AS refund_amount, 0::numeric AS recharge_amount
+            COUNT(*) FILTER (WHERE e.kind='ORDER') AS count,
+            COALESCE(SUM(e.amount) FILTER (WHERE e.kind='ORDER'),0) AS amount,
+            COALESCE(SUM(e.amount) FILTER (WHERE e.kind='REFUND'),0) AS refund_amount, 0::numeric AS recharge_amount,
+            COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.face_amount ELSE e.face_amount END),0) face_amount,
+            COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.gross_revenue ELSE e.gross_revenue END),0) gross_revenue,
+            COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.confirmed_net_revenue ELSE e.confirmed_net_revenue END),0) confirmed_net_revenue,
+            COALESCE(SUM(e.pending_amount),0) pending_amount,
+            CASE WHEN COALESCE(SUM(e.pending_amount),0)=0 THEN
+                COALESCE(SUM(CASE WHEN e.kind='REFUND' THEN -e.confirmed_net_revenue ELSE e.confirmed_net_revenue END),0) END net_revenue
         FROM events e
         LEFT JOIN salon_member m ON m.id = e.member_id AND m.tenant_id = e.tenant_id AND m.deleted = 0
-        WHERE e.kind = 'ORDER' AND e.member_id IS NOT NULL
+        WHERE e.kind IN ('ORDER','REFUND') AND e.member_id IS NOT NULL
         GROUP BY e.tenant_id, e.member_id, m.name
         ORDER BY amount DESC, e.member_id
         LIMIT 20
@@ -263,6 +452,8 @@
         SELECT
             e.id, e.tenant_id, e.store_id, e.kind, e.biz_no, e.related_no, e.member_id,
             e.event_time, e.amount, e.gift_amount, e.external_amount, e.point_amount, e.operator_id,
+            e.face_amount,e.principal_amount,e.gift_payment_amount,e.gross_revenue,e.confirmed_net_revenue,e.pending_amount,e.channel_fee,
+            CASE WHEN e.pending_amount=0 THEN e.confirmed_net_revenue END net_revenue,
             s.name AS store_name, m.name AS member_name
         FROM events e
         LEFT JOIN salon_store s ON s.id = e.store_id AND s.tenant_id = e.tenant_id

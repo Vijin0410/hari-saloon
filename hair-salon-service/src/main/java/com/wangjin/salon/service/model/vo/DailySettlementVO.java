@@ -44,4 +44,7 @@ public class DailySettlementVO {
 
     @Schema(description = "当前数据与冻结快照是否存在差异（详情提供）")
     private Boolean changed;
+
+    @Schema(description = "当前重述结果（保留原日结快照，供差异比较）")
+    private FinanceReportVO current;
 }

@@ -20,6 +20,7 @@ export interface FinanceSummary {
   netConsumption: number;
   rechargeAmount: number;
   rechargeGift: number;
+  rechargeRefundAmount: number;
   externalInflow: number;
   externalRefund: number;
   netCashflow: number;
@@ -27,6 +28,28 @@ export interface FinanceSummary {
   principalOpening: number;
   principalChange: number;
   principalClosing: number;
+  giftOpening: number;
+  giftChange: number;
+  giftClosing: number;
+  frozenOpening: number;
+  frozenChange: number;
+  frozenClosing: number;
+  availableOpening: number;
+  availableChange: number;
+  availableClosing: number;
+  faceAmount: number;
+  refundFaceAmount: number;
+  principalConsumed: number;
+  giftConsumed: number;
+  grossRevenue: number;
+  confirmedNetRevenue: number;
+  netRevenue: number | null;
+  pendingAmount: number;
+  channelFee: number;
+  reconciledTransactionNet: number;
+  unreconciledAmount: number;
+  platformSettleAmount: number | null;
+  bankSettleAmount: number | null;
 }
 export interface FinanceChannel {
   payMethod: number;
@@ -44,8 +67,14 @@ export interface FinanceGroup {
   amount: number;
   refundAmount: number;
   rechargeAmount: number;
+  faceAmount: number;
+  grossRevenue: number;
+  confirmedNetRevenue: number;
+  netRevenue: number | null;
+  pendingAmount: number;
 }
 export interface FinanceReport {
+  accountingVersion: number;
   trendPeriod?: 'DAY' | 'MONTH';
   summary: FinanceSummary;
   channels: FinanceChannel[];
@@ -70,6 +99,14 @@ export interface FinanceLedger {
   externalAmount: number;
   pointAmount: number;
   operatorId?: EntityId;
+  faceAmount: number;
+  principalAmount: number;
+  giftPaymentAmount: number;
+  grossRevenue: number;
+  confirmedNetRevenue: number;
+  netRevenue: number | null;
+  pendingAmount: number;
+  channelFee: number;
 }
 export interface DailySettlement {
   id: EntityId;
@@ -83,4 +120,5 @@ export interface DailySettlement {
   remark?: string;
   snapshot?: FinanceReport;
   changed?: boolean;
+  current?: FinanceReport;
 }

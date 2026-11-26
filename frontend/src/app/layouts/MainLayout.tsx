@@ -78,6 +78,7 @@ const DASHBOARD_NAV: NavLeaf = {
 const frontendPathByPermission: Record<string, string> = {
   'biz:finance:list': '/biz/finance',
   'biz:report:list': '/biz/reports',
+  'biz:commission:list': '/finance/commissions',
   'system:user:list': '/system/users',
   'system:role:list': '/system/roles',
   'system:menu:list': '/system/menus',
@@ -104,6 +105,7 @@ const knownFrontendPaths = new Set<string>(Object.values(frontendPathByPermissio
 const iconByPermission: Record<string, IconType> = {
   'biz:finance:list': Wallet,
   'biz:report:list': ClipboardList,
+  'biz:commission:list': Users,
   'system:user:list': Users,
   'system:role:list': ShieldCheck,
   'system:menu:list': MenuSquare,

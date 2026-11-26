@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.wangjin.salon.service.mapper.SalonRechargeOrderMapper;
 import com.wangjin.salon.service.model.entity.SalonRechargeOrder;
 import com.wangjin.salon.service.service.MemberAssetService;
+import com.wangjin.salon.service.service.MemberBalanceBatchService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,6 +24,7 @@ public class RechargeGiftUnfreezeExecutor {
 
     private final SalonRechargeOrderMapper rechargeOrderMapper;
     private final MemberAssetService memberAssetService;
+    private final MemberBalanceBatchService memberBalanceBatchService;
 
     /** 余额桶：3冻结；变动类型 9=解冻 */
     private static final int BUCKET_FROZEN = 3;
@@ -43,9 +45,7 @@ public class RechargeGiftUnfreezeExecutor {
         if (rows == 0) {
             return false;
         }
-        BigDecimal gift = order.getGiftAmount();
-        memberAssetService.changeBalance(order.getMemberId(), BUCKET_FROZEN, gift.negate(),
-                CT_UNFREEZE, "RECHARGE", order.getId(), order.getRechargeNo(), "活动赠送次月解冻");
-        return true;
+        // 不保留旧账回退：缺批次视为不完整权益来源，不能再次盲扣汇总冻结桶。
+        return memberBalanceBatchService.unfreezeByRechargeOrder(order.getId());
     }
 }

@@ -26,7 +26,7 @@ public class FinanceQuery {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     private LocalDate endDate;
 
-    @Schema(description = "明细类型（ORDER/RECHARGE/REFUND）")
+    @Schema(description = "明细类型（ORDER/RECHARGE/REFUND/RECHARGE_REFUND/CHANNEL_REFUND）")
     private String kind;
 
     @Schema(description = "趋势粒度（DAY按日/MONTH按月，默认按日）")

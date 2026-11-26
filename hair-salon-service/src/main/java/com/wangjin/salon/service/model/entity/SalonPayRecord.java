@@ -79,4 +79,18 @@ public class SalonPayRecord extends BaseTenantEntity<Long> {
     private String rawPayload;
     /** 备注 */
     private String remark;
+    /** 商家费前交易所得（与顾客实付分开，允许平台出资优惠）。 */
+    private BigDecimal merchantGrossAmount;
+    /** 费用确认状态（PENDING/CONFIRMED/MANUAL_CONFIRMED/ADJUSTED）。 */
+    private String feeStatus;
+    /** 费用最近确认时间。 */
+    private LocalDateTime feeConfirmedAt;
+    /** 对账状态（PENDING/RECONCILED/EXCEPTION/ADJUSTED）。 */
+    private String reconStatus;
+    /** 渠道商户号/平台商户账号。 */
+    private String merchantAccountId;
+    /** 匹配的对账批次ID。 */
+    private Long statementBatchId;
+    /** 最近对账时间。 */
+    private LocalDateTime reconTime;
 }

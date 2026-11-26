@@ -138,12 +138,9 @@ public class FinanceServiceImpl implements FinanceService {
         } catch (JsonProcessingException ex) {
             throw new BizException("日结快照读取失败", ex);
         }
-        // 早期快照没有趋势粒度，按原有的每日趋势兼容比较。
-        if (detail.getSnapshot().getTrendPeriod() == null) {
-            detail.getSnapshot().setTrendPeriod("DAY");
-        }
         // 比较完整报表，支付分摊、项目名称、会员及本金流水变更均需提示核对。
-        detail.setChanged(!encode(detail.getSnapshot()).equals(encode(buildReport(query))));
+        detail.setCurrent(buildReport(query));
+        detail.setChanged(!encode(detail.getSnapshot()).equals(encode(detail.getCurrent())));
         return detail;
     }
 
@@ -168,7 +165,7 @@ public class FinanceServiceImpl implements FinanceService {
             throw new BizException("日期范围须在今天及以前，且不超过366天");
         }
         if (query.getKind() != null && !query.getKind().isBlank()
-                && !Set.of("ORDER", "RECHARGE", "REFUND").contains(query.getKind())) {
+                && !Set.of("ORDER", "RECHARGE", "REFUND", "RECHARGE_REFUND", "CHANNEL_REFUND").contains(query.getKind())) {
             throw new BizException("业务类型不正确");
         }
         if (query.getTrendPeriod() == null || query.getTrendPeriod().isBlank()) {
@@ -195,6 +192,7 @@ public class FinanceServiceImpl implements FinanceService {
 
     private FinanceReportVO buildReport(FinanceQuery query) {
         FinanceReportVO report = new FinanceReportVO();
+        report.setAccountingVersion(2);
         report.setTrendPeriod(query.getTrendPeriod());
         report.setSummary(financeMapper.summary(query));
         report.setChannels(financeMapper.channels(query));

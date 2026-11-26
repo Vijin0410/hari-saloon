@@ -69,6 +69,10 @@ public class AlipayNotifyService {
             throw new BizException("租户未启用支付宝支付渠道");
         }
         verifySignature(cfg, params);
+        if (!java.util.Objects.equals(cfg.getAppId(), params.get("app_id"))
+                || (cn.hutool.core.util.StrUtil.isNotBlank(cfg.getMchId()) && !cfg.getMchId().equals(params.get("seller_id")))) {
+            throw new BizException("支付宝通知商户号或AppID与本租户配置不一致");
+        }
 
         // 只处理支付成功（TRADE_FINISHED=交易结束不可退款，同为已收款）；其余终态应答成功避免无限重试，交由查单兜底跟进
         if (!"TRADE_SUCCESS".equals(tradeStatus) && !"TRADE_FINISHED".equals(tradeStatus)) {
@@ -77,13 +81,13 @@ public class AlipayNotifyService {
         }
         SalonPayRecord record = payRecordMapper.selectOne(Wrappers.<SalonPayRecord>lambdaQuery()
                 .eq(SalonPayRecord::getOutTradeNo, outTradeNo)
-                .eq(SalonPayRecord::getStatus, SalonPayRecord.STATUS_PENDING)
                 .last("LIMIT 1"));
         if (record == null) {
             // 已支付过（幂等重试）或未知单号：应答成功避免支付宝无限重试
             log.info("支付宝回调无待处理流水（已处理或未知单号），应答成功 outTradeNo={}", outTradeNo);
             return;
         }
+        record.setMerchantAccountId(params.get("seller_id"));
         confirmDispatcher.confirm(record, new PayConfirmParams(
                 params.get("trade_no"),
                 parsePayTime(params.get("gmt_payment")),

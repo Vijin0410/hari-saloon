@@ -42,6 +42,7 @@ import com.wangjin.salon.service.pay.PayChannel;
 import com.wangjin.salon.service.pay.PayPrepayCommand;
 import com.wangjin.salon.service.pay.WxpayChannelService;
 import com.wangjin.salon.service.service.MemberAssetService;
+import com.wangjin.salon.service.service.MemberBalanceBatchService;
 import com.wangjin.salon.service.service.MemberLevelService;
 import com.wangjin.salon.service.service.OrderRefundService;
 import com.wangjin.salon.service.service.OrderService;
@@ -80,6 +81,8 @@ public class OrderServiceImpl implements OrderService {
     private final SalonGoodsMapper goodsMapper;
     private final SysUserMapper sysUserMapper;
     private final MemberAssetService memberAssetService;
+    private final MemberBalanceBatchService memberBalanceBatchService;
+    private final com.wangjin.salon.service.service.CommissionService commissionService;
     private final com.wangjin.salon.service.service.MemberSettingsService memberSettingsService;
     private final MemberLevelService memberLevelService;
     private final SalonStorePermissionService storePermissionService;
@@ -359,7 +362,7 @@ public class OrderServiceImpl implements OrderService {
 
         // 1) 余额支付：先扣赠送再扣本金（赠送不可退优先消耗；各行独立流水）
         if (ctx.balancePay().compareTo(BigDecimal.ZERO) > 0) {
-            payWithBalance(member, orderId, order.getOrderNo(), ctx.balancePay());
+            memberBalanceBatchService.consumeOrder(member.getId(), orderId, ctx.balancePay(), ctx.pointDeductAmount());
         }
 
         // 2) 积分抵扣扣减
@@ -416,6 +419,7 @@ public class OrderServiceImpl implements OrderService {
                     .eq(SalonMember::getId, member.getId()));
             memberLevelService.checkAndUpgrade(member.getId());
         }
+        commissionService.accrueOrder(orderId);
     }
 
     /** 结算校验与中间金额（手动结算/扫码出码/确认结算共用，保证三处口径一致；纯校验计算无副作用） */
@@ -611,28 +615,10 @@ public class OrderServiceImpl implements OrderService {
         return levelDiscount.compareTo(BigDecimal.ZERO) > 0 ? levelDiscount : BigDecimal.ONE;
     }
 
-    /** 余额支付：先扣赠送再扣本金（赠送桶含冻结占用，可用赠送=赠送-冻结；各桶独立流水，余额不足抛错） */
+    /** 余额支付：按充值批次当前本金/赠送构成比例核销，并保存可逆分配明细。 */
     private void payWithBalance(SalonMember member, Long orderId, String orderNo, BigDecimal amount) {
-        SalonMemberBalance balance = balanceMapper.selectOne(
-                Wrappers.<SalonMemberBalance>lambdaQuery().eq(SalonMemberBalance::getMemberId, member.getId()));
-        BigDecimal gift = balance == null || balance.getGiftBalance() == null ? BigDecimal.ZERO : balance.getGiftBalance();
-        BigDecimal principal = balance == null || balance.getPrincipalBalance() == null ? BigDecimal.ZERO : balance.getPrincipalBalance();
-        BigDecimal frozen = balance == null || balance.getFrozenBalance() == null ? BigDecimal.ZERO : balance.getFrozenBalance();
-        BigDecimal giftAvailable = gift.subtract(frozen).max(BigDecimal.ZERO);
-        BigDecimal available = giftAvailable.add(principal);
-        if (available.compareTo(amount) < 0) {
-            throw new BizException("会员可用余额不足");
-        }
-        BigDecimal deductGift = giftAvailable.min(amount);
-        if (deductGift.compareTo(BigDecimal.ZERO) > 0) {
-            memberAssetService.changeBalance(member.getId(), BUCKET_GIFT, deductGift.negate(),
-                    CT_CONSUME, "ORDER", orderId, orderNo, "会员余额支付（赠送）");
-        }
-        BigDecimal rest = amount.subtract(deductGift);
-        if (rest.compareTo(BigDecimal.ZERO) > 0) {
-            memberAssetService.changeBalance(member.getId(), BUCKET_PRINCIPAL, rest.negate(),
-                    CT_CONSUME, "ORDER", orderId, orderNo, "会员余额支付（本金）");
-        }
+        Assert.notNull(member, "会员余额支付必须选择会员");
+        memberBalanceBatchService.consume(member.getId(), orderId, null, amount);
     }
 
     private void snapshotPoints(SalonOrder order) {

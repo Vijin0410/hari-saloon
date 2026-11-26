@@ -128,6 +128,10 @@ public class FinanceIntegrationTest {
             // 同一迁移重复执行，验证存量库升级脚本的幂等性。
             statement.execute(migration);
             statement.execute(migration);
+            for (String file : List.of("migrate-activity-versioning.sql", "migrate-balance-batches.sql", "migrate-stored-value-recon.sql", "migrate-p7-commission.sql")) {
+                String next = Files.readString(Path.of("../sql/" + file));
+                statement.execute(next); statement.execute(next);
+            }
         }
         context = new AnnotationConfigApplicationContext(Config.class);
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));
@@ -151,7 +155,7 @@ public class FinanceIntegrationTest {
     public void seed() {
         login(1, "TENANT_ADMIN");
         financeService = context.getBean(FinanceService.class);
-        jdbc.execute("TRUNCATE salon_daily_settlement, salon_store_user, salon_store, salon_member, "
+        jdbc.execute("TRUNCATE salon_recharge_refund, salon_balance_allocation, salon_member_balance_batch, salon_pay_record, salon_recon_statement_batch, salon_daily_settlement, salon_store_user, salon_store, salon_member, "
                 + "salon_order, salon_order_item, salon_order_payment, salon_recharge_order, "
                 + "salon_refund_order, salon_refund_payment, salon_member_balance_log");
         jdbc.update("INSERT INTO salon_store (id, tenant_id, name, create_by) "
@@ -192,6 +196,10 @@ public class FinanceIntegrationTest {
                 + "(4, 1, 10, 1, 1, 4, 210, 20, 230, ?)",
                 BUSINESS_DATE.minusDays(1).atTime(10, 0), BUSINESS_DATE.atTime(11, 0),
                 BUSINESS_DATE.atTime(11, 30), BUSINESS_DATE.atTime(12, 0));
+        jdbc.update("INSERT INTO salon_balance_allocation(id,tenant_id,member_id,batch_id,direction,order_id,order_item_id,refund_id,source_allocation_id,face_amount,principal_amount,gift_amount,net_value_amount) VALUES "
+                + "(1,1,10,1,'CONSUME',100,1,NULL,NULL,40,40,0,39.76),"
+                + "(2,1,10,1,'REFUND',100,1,300,1,20,20,0,19.88)");
+
     }
 
     @Test
@@ -202,6 +210,11 @@ public class FinanceIntegrationTest {
         FinanceSummaryVO summary = report.getSummary();
         assertAmount("100", summary.getConsumptionAmount());
         assertAmount("70", summary.getNetConsumption());
+        assertAmount("110", summary.getFaceAmount());
+        assertAmount("33", summary.getRefundFaceAmount());
+        assertAmount("70", summary.getGrossRevenue());
+        assertAmount("69.88", summary.getNetRevenue());
+        assertEquals(Integer.valueOf(2), report.getAccountingVersion());
         assertAmount("200", summary.getRechargeAmount());
         assertAmount("20", summary.getRechargeGift());
         assertAmount("250", summary.getNetCashflow());
@@ -228,7 +241,7 @@ public class FinanceIntegrationTest {
         login(1, "TENANT_ADMIN");
         assertAmount("600", financeService.report(query()).getSummary().getConsumptionAmount());
         login(1, "ROOT");
-        assertAmount("1300", financeService.report(query()).getSummary().getConsumptionAmount());
+        assertAmount("600", financeService.report(query()).getSummary().getConsumptionAmount());
     }
 
     @Test
@@ -252,8 +265,8 @@ public class FinanceIntegrationTest {
         login(1, "TENANT_ADMIN");
         assertEquals(2, financeService.storeOptions(2L).size());
         login(1, "ROOT");
-        assertEquals(3, financeService.storeOptions(null).size());
-        assertEquals(1, financeService.storeOptions(2L).size());
+        assertEquals(2, financeService.storeOptions(null).size());
+        assertEquals(2, financeService.storeOptions(2L).size());
         login(9, "STORE_MANAGER");
         assertTrue(financeService.storeOptions(null).isEmpty());
     }
@@ -348,6 +361,72 @@ public class FinanceIntegrationTest {
         assertThrows(AccessDeniedException.class, () -> controller.report(query()));
         login(1, "ROOT");
         assertNotNull(controller.report(query()));
+    }
+
+    @Test public void delayedFeesKeepUnknownAndPreserveSnapshot() {
+        jdbc.update("UPDATE salon_balance_allocation SET net_value_amount=NULL");
+        FinanceQuery q=query(); q.setStoreId(1L);
+        assertEquals(null,financeService.report(q).getSummary().getNetRevenue());
+        assertAmount("60",financeService.report(q).getSummary().getPendingAmount());
+        DailySettlementForm form=new DailySettlementForm(); form.setStoreId(1L); form.setBusinessDate(BUSINESS_DATE);
+        Long id=financeService.settle(form);
+        jdbc.update("UPDATE salon_balance_allocation SET net_value_amount=CASE direction WHEN 'CONSUME' THEN 39.76 ELSE 19.88 END");
+        DailySettlementVO detail=financeService.detail(id);
+        assertTrue(detail.getChanged()); assertEquals(null,detail.getSnapshot().getSummary().getNetRevenue());
+        assertAmount("69.88",detail.getCurrent().getSummary().getNetRevenue());
+    }
+
+    @Test public void rechargeRefundIsCashOutflowWithoutReducingConsumptionRevenue() {
+        jdbc.update("INSERT INTO salon_recharge_refund(id,tenant_id,recharge_order_id,batch_id,member_id,store_id,refund_no,refund_type,principal_amount,gift_amount,frozen_amount,pay_method,status,reason,success_time) "
+                + "VALUES(600,1,200,1,10,1,'RR600','RETURN_CARD',80,8,0,2,'SUCCESS','测试退卡',?)", BUSINESS_DATE.atTime(13,0));
+        FinanceQuery q=query(); q.setStoreId(1L);
+        FinanceReportVO report=financeService.report(q);
+        assertAmount("80",report.getSummary().getRechargeRefundAmount());
+        assertAmount("170",report.getSummary().getNetCashflow());
+        assertAmount("90",report.getSummary().getExternalRefund());
+        assertAmount("69.88",report.getSummary().getNetRevenue());
+        assertAmount("80",report.getChannels().stream().filter(c -> c.getPayMethod()==2).findFirst().orElseThrow().getRefundAmount());
+        q.setKind("RECHARGE_REFUND");
+        assertEquals(1,financeService.ledger(q).getTotal());
+        assertAmount("0",financeService.exportLedger(q).get(0).getGrossRevenue());
+    }
+
+    @Test public void giftFrozenAndAvailableAssetsReconcileFromTheirOwnLogs() {
+        jdbc.update("INSERT INTO salon_member_balance_log(id,tenant_id,member_id,store_id,balance_type,change_type,before_amount,change_amount,after_amount,create_time) VALUES "
+                + "(10,1,10,1,2,2,0,20,20,?),(11,1,10,1,3,8,0,20,20,?),(12,1,10,1,3,9,20,-20,0,?)",
+                BUSINESS_DATE.minusDays(1).atTime(11,0),BUSINESS_DATE.minusDays(1).atTime(11,0),BUSINESS_DATE.atTime(12,0));
+        FinanceQuery q=query(); q.setStoreId(1L); FinanceSummaryVO summary=financeService.report(q).getSummary();
+        assertAmount("20",summary.getGiftOpening()); assertAmount("20",summary.getGiftClosing());
+        assertAmount("20",summary.getFrozenOpening()); assertAmount("-20",summary.getFrozenChange()); assertAmount("0",summary.getFrozenClosing());
+        assertAmount("50",summary.getAvailableOpening()); assertAmount("200",summary.getAvailableChange()); assertAmount("250",summary.getAvailableClosing());
+    }
+
+    @Test public void manualExternalPaymentsKeepFeesUnknownInsteadOfAssumingZero() {
+        jdbc.update("UPDATE salon_order_payment SET pay_method=2 WHERE order_id=100 AND pay_method=1");
+        jdbc.update("UPDATE salon_refund_payment SET pay_method=2 WHERE refund_id=300 AND pay_method=1");
+        FinanceQuery q=query(); q.setStoreId(1L); FinanceSummaryVO summary=financeService.report(q).getSummary();
+        assertEquals(null,summary.getNetRevenue()); assertAmount("70",summary.getPendingAmount());
+        assertAmount("70",summary.getGrossRevenue()); assertAmount("19.88",summary.getConfirmedNetRevenue());
+    }
+
+    @Test public void channelRefundCashflowIsRecordedBeforeLocalRefundAndNeverCountedTwice() {
+        jdbc.update("INSERT INTO salon_refund_order(id,tenant_id,store_id,order_id,order_no,refund_no,status,refund_amount) VALUES(602,1,1,100,'O100','RF602',0,5)");
+        jdbc.update("INSERT INTO salon_refund_payment(id,tenant_id,refund_id,pay_method,amount,channel,channel_status,channel_success_time) VALUES(603,1,602,2,5,'wxpay','success',?)",BUSINESS_DATE.atTime(14,0));
+        FinanceQuery q=query(); q.setStoreId(1L);
+        FinanceReportVO pending=financeService.report(q);
+        assertAmount("15",pending.getSummary().getExternalRefund());
+        assertAmount("245",pending.getSummary().getNetCashflow());
+        assertAmount("69.88",pending.getSummary().getNetRevenue());
+        q.setKind("CHANNEL_REFUND"); assertEquals(1,financeService.ledger(q).getTotal());
+        assertAmount("0",financeService.exportLedger(q).get(0).getGrossRevenue());
+        jdbc.update("UPDATE salon_refund_order SET status=1,success_time=? WHERE id=602",BUSINESS_DATE.plusDays(1).atTime(9,0));
+        q.setKind(null);
+        assertAmount("15",financeService.report(q).getSummary().getExternalRefund());
+        q.setStartDate(BUSINESS_DATE.plusDays(1));q.setEndDate(BUSINESS_DATE.plusDays(1));
+        FinanceReportVO completed=financeService.report(q);
+        assertAmount("0",completed.getSummary().getExternalRefund());
+        assertAmount("5",completed.getSummary().getRefundAmount());
+        assertAmount("-5",completed.getSummary().getGrossRevenue());
     }
 
     private static Connection openConnection() throws Exception {

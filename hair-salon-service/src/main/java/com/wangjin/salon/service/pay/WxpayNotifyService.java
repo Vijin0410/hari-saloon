@@ -59,6 +59,9 @@ public class WxpayNotifyService {
         }
         NotificationParser parser = new NotificationParser(configHolder.get(cfg));
         Transaction transaction = parser.parse(requestParam, Transaction.class);
+        if (!cfg.getMchId().equals(transaction.getMchid()) || !cfg.getAppId().equals(transaction.getAppid())) {
+            throw new BizException("微信通知商户号或AppID与本租户配置不一致");
+        }
         log.info("微信回调解析成功 tenantId={} outTradeNo={} tradeState={}",
                 tenantId, transaction.getOutTradeNo(),
                 transaction.getTradeState() == null ? null : transaction.getTradeState().name());
@@ -71,13 +74,13 @@ public class WxpayNotifyService {
         }
         SalonPayRecord record = payRecordMapper.selectOne(Wrappers.<SalonPayRecord>lambdaQuery()
                 .eq(SalonPayRecord::getOutTradeNo, transaction.getOutTradeNo())
-                .eq(SalonPayRecord::getStatus, SalonPayRecord.STATUS_PENDING)
                 .last("LIMIT 1"));
         if (record == null) {
             // 已支付过（幂等重试）或未知单号：应答成功避免微信无限重试
             log.info("微信回调无待处理流水（已处理或未知单号），应答成功 outTradeNo={}", transaction.getOutTradeNo());
             return;
         }
+        record.setMerchantAccountId(transaction.getMchid());
         confirmDispatcher.confirm(record, new PayConfirmParams(
                 transaction.getTransactionId(),
                 parseSuccessTime(transaction.getSuccessTime()),
@@ -94,7 +97,7 @@ public class WxpayNotifyService {
         }
         try {
             return OffsetDateTime.parse(rfc3339, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-                    .atZoneSameInstant(ZoneId.systemDefault())
+                    .atZoneSameInstant(ZoneId.of("Asia/Shanghai"))
                     .toLocalDateTime();
         } catch (Exception e) {
             log.warn("微信回调支付完成时间解析失败：{}", rfc3339);

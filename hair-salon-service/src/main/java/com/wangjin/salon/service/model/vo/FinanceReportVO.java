@@ -9,6 +9,9 @@ import java.util.List;
 @Schema(description = "经营报表")
 public class FinanceReportVO {
 
+    @Schema(description = "金额口径版本（2=批次与净值分离）")
+    private Integer accountingVersion;
+
     @Schema(description = "趋势粒度（DAY按日/MONTH按月）")
     private String trendPeriod;
 

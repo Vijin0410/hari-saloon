@@ -12,15 +12,20 @@ public interface OrderRefundService {
 
     /**
      * 发起退款（整单或部分金额）：门店权限校验 -> 校验可退余额（实收-已退-处理中）->
-     * 服务端贪心分摊（先系统内后外部：余额->现金->银行卡->其他->微信->支付宝）->
-     * 落退款单（处理中）+ 分摊行 -> 外部渠道行调渠道退款（支付宝同步/微信异步）->
-     * 无异步渠道行时同步确认生效（系统内退回 + 订单状态流转，见 OrderRefundConfirmExecutor）。
+     * 按原支付构成比例分摊 -> 本地事务提交退款单与分摊行（持续占额）-> 事务外逐渠道原单退款 ->
+     * 全部外部行成功后确认本地权益。未知结果查单，明确失败行按原单号重试。
      *
      * @param orderId 订单ID（须为已支付/部分退款）
      * @param form   退款表单（金额 + 原因）
      * @return 退款记录（status=0 处理中=渠道异步确认 / 1 成功=已生效）
      */
     OrderRefundVO apply(Long orderId, OrderRefundForm form);
+
+    /** 复用原退款单号重试失败的渠道分摊行，不创建新退款单。 */
+    OrderRefundVO retry(Long refundId);
+
+    /** 仅供租户补偿任务使用：已知不存在或明确失败的分摊行按原单号重发。 */
+    void retryPayment(Long paymentId);
 
     OrderRefundVO preview(Long orderId, java.math.BigDecimal amount);
 

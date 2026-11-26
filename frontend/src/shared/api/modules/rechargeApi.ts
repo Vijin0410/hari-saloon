@@ -12,6 +12,8 @@ import type {
   RechargePayStatusVO,
   RechargePrepayVO,
   RechargePreviewVO,
+  RechargeRefundVO,
+  RechargeRefundPayload,
 } from '@/features/recharge/model/rechargeTypes';
 import type { EntityId } from '@/features/system/model/systemTypes';
 
@@ -28,6 +30,12 @@ export const rechargeActivityApi = {
   update(id: EntityId, payload: RechargeActivityFormPayload): Promise<void> {
     return put<void, RechargeActivityFormPayload>(`/v1/recharge-activities/${id}/update`, payload);
   },
+  publish(id: EntityId): Promise<void> {
+    return post<void, Record<string, never>>(`/v1/recharge-activities/${id}/publish`, {});
+  },
+  disable(id: EntityId): Promise<void> {
+    return post<void, Record<string, never>>(`/v1/recharge-activities/${id}/disable`, {});
+  },
   remove(ids: EntityId[]): Promise<void> {
     return deleteRequest<void>('/v1/recharge-activities/delete', { params: { ids: ids.join(',') } });
   },
@@ -37,6 +45,24 @@ export const rechargeActivityApi = {
 };
 
 export const rechargeApi = {
+  refunds(id: EntityId): Promise<RechargeRefundVO[]> {
+    return get<RechargeRefundVO[]>(`/v1/recharges/${id}/refunds`);
+  },
+  refundPreview(id: EntityId, type: string): Promise<RechargeRefundVO> {
+    return get<RechargeRefundVO>(`/v1/recharges/${id}/reversal-preview`, { params: { type } });
+  },
+  applyRefund(id: EntityId, payload: RechargeRefundPayload): Promise<RechargeRefundVO> {
+    return post<RechargeRefundVO, RechargeRefundPayload>(`/v1/recharges/${id}/reverse`, payload);
+  },
+  queryRefund(id: EntityId): Promise<RechargeRefundVO> {
+    return post<RechargeRefundVO, Record<string, never>>(`/v1/recharges/refunds/${id}/query`, {});
+  },
+  retryRefund(id: EntityId): Promise<RechargeRefundVO> {
+    return post<RechargeRefundVO, Record<string, never>>(`/v1/recharges/refunds/${id}/retry`, {});
+  },
+  confirmOfflineRefund(id: EntityId, evidenceReference: string): Promise<RechargeRefundVO> {
+    return post<RechargeRefundVO, { evidenceReference: string }>(`/v1/recharges/refunds/${id}/confirm-offline`, { evidenceReference });
+  },
   list(params: RechargeOrderPageQuery): Promise<PageData<RechargeOrderPageVO>> {
     return get<PageData<RechargeOrderPageVO>>('/v1/recharges/page', { params });
   },

@@ -46,9 +46,9 @@ export function BusinessOverview() {
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
-              label="今日消费实收"
-              value={formatCurrency(data.today.summary.consumptionAmount)}
-              hint={data.today.summary.orderCount + ' 笔 · 含会员余额'}
+              label="今日消费面额"
+              value={formatCurrency(data.today.summary.faceAmount)}
+              hint={data.today.summary.orderCount + ' 笔 · 含积分和赠送'}
             />
             <StatCard
               label="今日充值本金"
@@ -61,8 +61,8 @@ export function BusinessOverview() {
               hint="按退款成功时间归属"
             />
             <StatCard
-              label="本月消费净额"
-              value={formatCurrency(data.month.summary.netConsumption)}
+              label="本月消费净收入"
+              value={data.month.summary.netRevenue == null ? '待确认' : formatCurrency(data.month.summary.netRevenue)}
               hint={'今日新增会员 ' + data.today.summary.newMemberCount + ' 人'}
               tone="accent"
             />

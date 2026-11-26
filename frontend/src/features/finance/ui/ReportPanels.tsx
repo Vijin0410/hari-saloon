@@ -13,25 +13,28 @@ export function ReportPanels({
   rankings?: boolean;
 }) {
   const s = report.summary;
+  const netText = (value: number | null | undefined) => value == null ? '待确认' : formatCurrency(value);
   const monthlyTrend = report.trendPeriod === 'MONTH';
   const trendMaximum = Math.max(1, ...report.trend.map((row) => Number(row.amount)));
   const groups: TableColumn<FinanceGroup>[] = [
     { title: '名称', render: (r) => r.label },
     { title: '数量', render: (r) => r.count, align: 'right' },
-    { title: '金额', render: (r) => formatCurrency(r.amount), align: 'right' },
+    { title: '权益面额', render: (r) => formatCurrency(r.faceAmount), align: 'right' },
+    { title: '费前收入', render: (r) => formatCurrency(r.grossRevenue), align: 'right' },
+    { title: '净收入', render: (r) => netText(r.netRevenue), align: 'right' },
   ];
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
-          label="消费实收"
-          value={formatCurrency(s.consumptionAmount)}
-          hint={s.orderCount + ' 笔订单 · 含会员余额，不含积分'}
+          label="消费权益面额"
+          value={formatCurrency(s.faceAmount)}
+          hint={s.orderCount + ' 笔订单 · 含本金、赠送和积分'}
         />
         <StatCard
-          label="消费净额"
-          value={formatCurrency(s.netConsumption)}
-          hint={'减当期成功退款 ' + formatCurrency(s.refundAmount)}
+          label="消费净收入"
+          value={netText(s.netRevenue)}
+          hint={'费前收入 ' + formatCurrency(s.grossRevenue) + ' · 待确认 ' + formatCurrency(s.pendingAmount)}
           tone="accent"
         />
         <StatCard
@@ -51,10 +54,19 @@ export function ReportPanels({
             {[
               ['外部收款', formatCurrency(s.externalInflow)],
               ['外部退款', formatCurrency(s.externalRefund)],
+              ['退卡 / 充值撤销本金', formatCurrency(s.rechargeRefundAmount)],
               ['消费会员', s.memberCount + ' 人'],
               ['新增会员', s.newMemberCount + ' 人'],
               ['平均客单价', formatCurrency(s.orderCount ? s.consumptionAmount / s.orderCount : 0)],
               ['积分抵扣折算', formatCurrency(s.pointAmount)],
+              ['本金净核销', formatCurrency(s.principalConsumed)],
+              ['赠送净核销', formatCurrency(s.giftConsumed)],
+              ['已确认净收入', formatCurrency(s.confirmedNetRevenue)],
+              ['渠道手续费', formatCurrency(s.channelFee)],
+              ['平台已对账交易净额', formatCurrency(s.reconciledTransactionNet)],
+              ['平台待对账金额', formatCurrency(s.unreconciledAmount)],
+              ['平台结算到账', netText(s.platformSettleAmount)],
+              ['银行到账', netText(s.bankSettleAmount)],
             ].map(([label, value]) => (
               <div key={label} className="min-w-0 rounded-lg bg-salon-paper p-3 dark:bg-zinc-900">
                 <p className="text-xs text-zinc-500">{label}</p>
@@ -63,20 +75,25 @@ export function ReportPanels({
             ))}
           </div>
         </Card>
-        <Card title="本金流水核对">
+        <Card title="会员资产流水核对">
           <div className="space-y-3 text-sm">
-            {[
-              ['期初', s.principalOpening],
-              ['本期净变动', s.principalChange],
-              ['期末', s.principalClosing],
-            ].map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-3">
-                <span className="text-zinc-500">{label}</span>
-                <span className="font-semibold tabular-nums">{formatCurrency(value)}</span>
-              </div>
-            ))}
+            <Table
+              rowKey={(row) => row.label}
+              data={[
+                { label: '本金', opening: s.principalOpening, change: s.principalChange, closing: s.principalClosing },
+                { label: '赠送（含冻结）', opening: s.giftOpening, change: s.giftChange, closing: s.giftClosing },
+                { label: '冻结', opening: s.frozenOpening, change: s.frozenChange, closing: s.frozenClosing },
+                { label: '可用面额', opening: s.availableOpening, change: s.availableChange, closing: s.availableClosing },
+              ]}
+              columns={[
+                { title: '资产', render: (row) => row.label },
+                { title: '期初', render: (row) => formatCurrency(row.opening), align: 'right' },
+                { title: '净变动', render: (row) => formatCurrency(row.change), align: 'right' },
+                { title: '期末', render: (row) => formatCurrency(row.closing), align: 'right' },
+              ]}
+            />
             <p className="pt-3 text-xs leading-6 text-zinc-500">
-              按会员归属门店的本金流水累计，包含人工调整、消费和退款；历史期初资产须有对应流水。跨店消费的资金统计按交易门店归属。渠道手续费与结算到账仍待账单核对。
+              按会员归属门店的本金流水累计，包含人工调整、消费和退款；历史期初资产须有对应流水。跨店消费的资金统计按交易门店归属。净收入只包含已确认来源；平台结算与银行到账分别按已匹配账单展示，缺凭证保留待确认。
             </p>
           </div>
         </Card>
@@ -136,7 +153,9 @@ export function ReportPanels({
               columns={[
                 { title: monthlyTrend ? '月份' : '日期', render: (r) => r.label },
                 { title: '订单数', render: (r) => r.count, align: 'right' },
-                { title: '消费实收', render: (r) => formatCurrency(r.amount), align: 'right' },
+                { title: '消费面额', render: (r) => formatCurrency(r.faceAmount), align: 'right' },
+                { title: '费前收入', render: (r) => formatCurrency(r.grossRevenue), align: 'right' },
+                { title: '净收入', render: (r) => netText(r.netRevenue), align: 'right' },
                 {
                   title: '成功退款',
                   render: (r) => formatCurrency(r.refundAmount),
@@ -157,7 +176,9 @@ export function ReportPanels({
               columns={[
                 { title: '门店', render: (r) => r.label },
                 { title: '消费订单数', render: (r) => r.count, align: 'right' },
-                { title: '消费实收', render: (r) => formatCurrency(r.amount), align: 'right' },
+                { title: '消费面额', render: (r) => formatCurrency(r.faceAmount), align: 'right' },
+                { title: '费前收入', render: (r) => formatCurrency(r.grossRevenue), align: 'right' },
+                { title: '净收入', render: (r) => netText(r.netRevenue), align: 'right' },
                 {
                   title: '当期退款',
                   render: (r) => formatCurrency(r.refundAmount),
@@ -172,7 +193,7 @@ export function ReportPanels({
             />
           </Card>
           <p className="text-xs leading-6 text-zinc-500">
-            服务与商品排行按订单行折后金额统计，含积分抵扣前金额；当前金额退款没有项目分摊，以下排行均为退款前金额，不能作为员工最终提成基数。
+            排行展示扣除当期退款后的权益面额及收入。储值收入取原订单行批次分配，外部收入按原行金额分摊；员工提成使用独立劳动基数与原规则台账。
           </p>
           <div className="grid items-start gap-4 xl:grid-cols-2">
             {[

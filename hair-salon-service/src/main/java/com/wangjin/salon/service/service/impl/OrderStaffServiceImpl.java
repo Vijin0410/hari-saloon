@@ -11,6 +11,7 @@ import com.wangjin.salon.service.model.form.OrderStaffCorrectionForm;
 import com.wangjin.salon.service.model.vo.OrderStaffChangeVO;
 import com.wangjin.salon.service.model.vo.OrderStaffOptionVO;
 import com.wangjin.salon.service.service.OrderStaffService;
+import com.wangjin.salon.service.service.CommissionService;
 import com.wangjin.salon.service.service.SalonStorePermissionService;
 import com.wangjin.salon.system.mapper.SysUserMapper;
 import com.wangjin.salon.system.model.entity.SysUser;
@@ -33,6 +34,7 @@ public class OrderStaffServiceImpl implements OrderStaffService {
     private final SysUserMapper userMapper;
     private final SalonStorePermissionService storePermissionService;
     private final OrderStaffChangeConverter converter;
+    private final CommissionService commissionService;
 
     @Override
     public List<OrderStaffOptionVO> listOptions(Long storeId) {
@@ -119,6 +121,7 @@ public class OrderStaffServiceImpl implements OrderStaffService {
             changed = true;
         }
         if (!changed) throw new BizException("服务人员与助理未发生变化");
+        commissionService.correctStaff(orderId, form.getReason());
     }
 
     @Override

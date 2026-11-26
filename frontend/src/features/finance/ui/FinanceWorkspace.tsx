@@ -35,10 +35,13 @@ import { RequestError } from '@/shared/ui/RequestError';
 import { formatCurrency } from '@/shared/lib/format';
 import { ReportPanels } from './ReportPanels';
 import { SettlementDialog } from './SettlementDialog';
+import { ReconciliationPanel } from './ReconciliationPanel';
 const KIND: Record<string, string> = {
   ORDER: '消费订单',
   RECHARGE: '会员充值',
   REFUND: '成功退款',
+  RECHARGE_REFUND: '退卡 / 充值撤销',
+  CHANNEL_REFUND: '渠道退款资金',
 };
 const PERIOD_OPTIONS: Array<{ value: FinancePeriod; label: string }> = [
   { value: 'month', label: '按月' },
@@ -375,6 +378,9 @@ export function FinanceWorkspace({ mode }: { mode: 'finance' | 'reports' }) {
           ) : null}
         </>
       ) : null}
+      {mode === 'finance' && hasPermission('biz:pay:reconcile:view') ? (
+        <ReconciliationPanel query={query} onChanged={reload} />
+      ) : null}
       {actionError ? (
         <p role="alert" className="text-sm text-rose-600">
           {actionError}
@@ -439,7 +445,10 @@ export function FinanceWorkspace({ mode }: { mode: 'finance' | 'reports' }) {
                     </div>
                   ),
                 },
-                { title: '业务金额', render: (r) => formatCurrency(r.amount), align: 'right' },
+                { title: '权益面额', render: (r) => formatCurrency(r.faceAmount), align: 'right' },
+                { title: '本金 / 赠送', render: (r) => formatCurrency(r.principalAmount) + ' / ' + formatCurrency(r.giftPaymentAmount), align: 'right' },
+                { title: '费前收入', render: (r) => formatCurrency(r.grossRevenue), align: 'right' },
+                { title: '净收入', render: (r) => r.netRevenue == null ? '待确认' : formatCurrency(r.netRevenue), align: 'right' },
                 {
                   title: '外部资金',
                   render: (r) => formatCurrency(r.externalAmount),

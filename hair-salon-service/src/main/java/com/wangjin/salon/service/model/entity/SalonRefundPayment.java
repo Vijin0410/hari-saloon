@@ -8,7 +8,7 @@ import lombok.EqualsAndHashCode;
 import java.math.BigDecimal;
 
 /**
- * 退款分摊明细（P6）：退款按原支付方式贪心分摊（先系统内后外部），每方式一行；对称 salon_order_payment。
+ * 退款分摊明细：退款按原支付方式累计比例分摊，每方式一行；对称 salon_order_payment。
  * <p>
  * 外部渠道行（channel 非空）绑定原支付流水调渠道退款 API 原路退回；系统内退回行
  * （现金/银行卡/其他/余额/线下退款）渠道为空，在退款单确认时一并置成功。
@@ -41,10 +41,22 @@ public class SalonRefundPayment extends BaseTenantEntity<Long> {
     private String channelRefundNo;
     /** 退款处理状态（processing=处理中 success=已生效 failed=失败；系统内退回在退款单确认时置 success） */
     private String channelStatus;
+    /** 渠道退款首次确认成功时间，独立于本地整单权益确认。 */
+    private java.time.LocalDateTime channelSuccessTime;
     /** 渠道退款手续费（元；直连退款响应无此数据由 P8 对账单回填） */
     private BigDecimal feeAmount;
-    /** 手续费是否返还（0=否 1=是；直连退款手续费不返还属常态，商家承担，默认 0） */
+    /** 手续费是否返还（0=否 1=是；NULL=渠道尚未给出结果，不能当作否） */
     private Integer feeReturned;
+    /** 实际返还给商家的退款手续费金额（NULL=待渠道或账单确认）。 */
+    private BigDecimal returnedFeeAmount;
+    /** 退款手续费状态（PENDING/CONFIRMED/ADJUSTED）。 */
+    private String feeStatus;
+    /** 退款手续费确认来源（callback/bill/manual）。 */
+    private String feeSource;
+    /** 退款手续费最近确认时间。 */
+    private java.time.LocalDateTime feeConfirmedAt;
+    /** 退款手续费确认凭证引用。 */
+    private String feeEvidenceReference;
     /** 渠道退款响应原始报文（JSON 留痕） */
     private String rawPayload;
     /** 备注（如：线下退款-无系统支付流水） */

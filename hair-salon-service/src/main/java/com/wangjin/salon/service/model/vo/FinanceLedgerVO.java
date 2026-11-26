@@ -23,7 +23,7 @@ public class FinanceLedgerVO {
     @Schema(description = "门店名称")
     private String storeName;
 
-    @Schema(description = "业务类型（ORDER/RECHARGE/REFUND）")
+    @Schema(description = "业务类型（ORDER/RECHARGE/REFUND/RECHARGE_REFUND/CHANNEL_REFUND）")
     private String kind;
 
     @Schema(description = "业务单号")
@@ -56,4 +56,21 @@ public class FinanceLedgerVO {
 
     @Schema(description = "原业务操作人ID")
     private Long operatorId;
+
+    @Schema(description = "消费或退款权益面额（含积分）")
+    private BigDecimal faceAmount;
+    @Schema(description = "本金核销或恢复面额")
+    private BigDecimal principalAmount;
+    @Schema(description = "赠送核销或恢复面额")
+    private BigDecimal giftPaymentAmount;
+    @Schema(description = "消费或退款费前收入（充值为0）")
+    private BigDecimal grossRevenue;
+    @Schema(description = "已确认净收入部分（退款为正数，由类型决定方向）")
+    private BigDecimal confirmedNetRevenue;
+    @Schema(description = "费后消费净收入（有待确认金额时为空）")
+    private BigDecimal netRevenue;
+    @Schema(description = "净值待确认的本金及外部金额")
+    private BigDecimal pendingAmount;
+    @Schema(description = "已确认支付手续费（充值费不重复计消费成本）")
+    private BigDecimal channelFee;
 }

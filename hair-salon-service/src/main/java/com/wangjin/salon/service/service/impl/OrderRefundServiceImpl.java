@@ -1,8 +1,7 @@
 package com.wangjin.salon.service.service.impl;
 
-import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.lang.Assert;
-import cn.hutool.core.util.RandomUtil;
+import cn.hutool.core.util.IdUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.wangjin.common.exception.BizException;
 import com.wangjin.salon.service.config.PayProperties;
@@ -11,6 +10,14 @@ import com.wangjin.salon.service.mapper.SalonOrderPaymentMapper;
 import com.wangjin.salon.service.mapper.SalonPayRecordMapper;
 import com.wangjin.salon.service.mapper.SalonRefundOrderMapper;
 import com.wangjin.salon.service.mapper.SalonRefundPaymentMapper;
+import com.wangjin.salon.service.mapper.SalonMemberMapper;
+import com.wangjin.salon.service.mapper.SalonBalanceAllocationMapper;
+import com.wangjin.salon.service.mapper.SalonMemberBalanceBatchMapper;
+import com.wangjin.salon.service.mapper.SalonRechargeRefundMapper;
+import com.wangjin.salon.service.model.entity.SalonMember;
+import com.wangjin.salon.service.model.entity.SalonBalanceAllocation;
+import com.wangjin.salon.service.model.entity.SalonMemberBalanceBatch;
+import com.wangjin.salon.service.model.entity.SalonRechargeRefund;
 import com.wangjin.salon.service.model.entity.SalonOrder;
 import com.wangjin.salon.service.model.entity.SalonOrderPayment;
 import com.wangjin.salon.service.model.entity.SalonPayRecord;
@@ -31,7 +38,8 @@ import com.wangjin.salon.service.service.TenantPayConfigService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -44,30 +52,18 @@ import java.util.stream.Collectors;
 /**
  * 订单退款（P6）：分摊、渠道调用与确认编排。
  * <p>
- * 退款单是整体生效/失败的事务边界：渠道退款 API 异常抛错整体回滚（与扫码出码同模式，无脏单）；
- * 微信退款异步（PROCESSING）提交后由回调/查单兜底驱动确认，失败时系统内不生效（余额/积分未退、订单状态不动）。
+ * 先提交退款单与原渠道幂等单号并占额度，事务外逐行退款。
+ * 成功行单独提交且不可回退；未知结果查单、失败行原单重试，全部外部行成功才生效本地权益。
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class OrderRefundServiceImpl implements OrderRefundService {
 
-    /** 支付方式：1现金 2微信 3支付宝 4银行卡 5会员余额 8其他（与 OrderServiceImpl 一致） */
-    private static final int METHOD_CASH = 1;
+    /** 支付方式：2微信 3支付宝 5会员余额（与 OrderServiceImpl 一致） */
     private static final int METHOD_WXPAY = 2;
     private static final int METHOD_ALIPAY = 3;
-    private static final int METHOD_BANK_CARD = 4;
     private static final int METHOD_BALANCE = 5;
-    private static final int METHOD_OTHER = 8;
-
-    /**
-     * 分摊优先级（贪心，先系统内后外部，商家资金占用最少）：
-     * 余额 -> 现金 -> 银行卡 -> 其他 -> 微信 -> 支付宝；7 积分抵扣不参与资金分摊（积分按累计成功资金比例处理）。
-     */
-    private static final List<Integer> ALLOCATE_PRIORITY = List.of(
-            METHOD_BALANCE, METHOD_CASH, METHOD_BANK_CARD, METHOD_OTHER, METHOD_WXPAY, METHOD_ALIPAY);
-
-
 
     private final com.wangjin.salon.service.converter.OrderRefundConverter refundConverter;
     private final SalonOrderMapper orderMapper;
@@ -75,109 +71,154 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     private final SalonPayRecordMapper payRecordMapper;
     private final SalonRefundOrderMapper refundOrderMapper;
     private final SalonRefundPaymentMapper refundPaymentMapper;
+    private final SalonMemberMapper memberMapper;
+    private final SalonBalanceAllocationMapper allocationMapper;
+    private final SalonMemberBalanceBatchMapper batchMapper;
+    private final SalonRechargeRefundMapper rechargeRefundMapper;
     private final SalonStorePermissionService storePermissionService;
     private final TenantPayConfigService tenantPayConfigService;
     private final List<PayChannel> payChannels;
     private final PayProperties payProperties;
     private final OrderRefundConfirmExecutor confirmExecutor;
     private final com.wangjin.salon.service.service.RefundPointService refundPointService;
+    private final TransactionTemplate transactions;
 
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public OrderRefundVO apply(Long orderId, OrderRefundForm form) {
-        SalonOrder order = orderMapper.selectOne(Wrappers.<SalonOrder>lambdaQuery()
-                .eq(SalonOrder::getId, orderId).last("FOR UPDATE"));
+        assertNoOuterTransaction();
+        Long refundId = transactions.execute(status -> createRefund(orderId, form));
+        processChannels(refundId, false);
+        return getRefundVO(refundId);
+    }
+
+    /** 仅事务内建立退款单和分摊，占住可退额度；绝不调用外部渠道。 */
+    private Long createRefund(Long orderId, OrderRefundForm form) {
+        SalonOrder initial = orderMapper.selectById(orderId);
+        Assert.notNull(initial, "订单不存在");
+        storePermissionService.assertStoreAccessible(initial.getStoreId(), "无权限退款该订单");
+        if (initial.getMemberId() != null) {
+            memberMapper.selectOne(Wrappers.<SalonMember>lambdaQuery().eq(SalonMember::getId, initial.getMemberId()).last("FOR UPDATE"));
+        }
+        SalonOrder order = orderMapper.selectOne(Wrappers.<SalonOrder>lambdaQuery().eq(SalonOrder::getId, orderId).last("FOR UPDATE"));
         Assert.notNull(order, "订单不存在");
         storePermissionService.assertStoreAccessible(order.getStoreId(), "无权限退款该订单");
-        Assert.isTrue(order.getStatus() == SalonOrder.STATUS_PAID
-                        || order.getStatus() == SalonOrder.STATUS_PART_REFUNDED,
-                "仅已支付订单可退款");
-
-        // 可退资金 = 实收 - 已占用（处理中+已成功的退款单都占额度，防并发/处理中超退）
-        BigDecimal occupied = sumOccupied(orderId);
-        BigDecimal refundable = order.getReceivedAmount().subtract(occupied);
-        if (form.getRefundAmount().compareTo(refundable) > 0) {
-            throw new BizException("退款金额不能超过可退金额 " + refundable.stripTrailingZeros().toPlainString());
-        }
-
-        if (refundOrderMapper.selectCount(Wrappers.<SalonRefundOrder>lambdaQuery()
-                .eq(SalonRefundOrder::getOrderId, orderId)
-                .eq(SalonRefundOrder::getStatus, SalonRefundOrder.STATUS_PROCESSING)) > 0) {
+        Assert.isTrue(order.getStatus() == SalonOrder.STATUS_PAID || order.getStatus() == SalonOrder.STATUS_PART_REFUNDED, "仅已支付订单可退款");
+        BigDecimal refundable = order.getReceivedAmount().subtract(sumOccupied(orderId));
+        if (form.getRefundAmount().compareTo(refundable) > 0) throw new BizException("退款金额不能超过可退金额 " + refundable.stripTrailingZeros().toPlainString());
+        if (refundOrderMapper.selectCount(Wrappers.<SalonRefundOrder>lambdaQuery().eq(SalonRefundOrder::getOrderId, orderId).eq(SalonRefundOrder::getStatus, SalonRefundOrder.STATUS_PROCESSING)) > 0) {
             throw new BizException("该订单已有处理中退款，请等待结果后重试");
         }
-        boolean pointsOnly = order.getReceivedAmount().signum() == 0
-                && order.getPointDeductPoints() != null && order.getPointDeductPoints() > 0;
-        if (form.getRefundAmount().signum() < 0 || (!pointsOnly && form.getRefundAmount().signum() == 0)) {
-            throw new BizException("资金退款金额必须大于0；纯积分订单请提交0元全单退积分");
-        }
-
-        // 分摊（服务端贪心，不信前端）
+        boolean pointsOnly = order.getReceivedAmount().signum() == 0 && order.getPointDeductPoints() != null && order.getPointDeductPoints() > 0;
+        if (form.getRefundAmount().signum() < 0 || (!pointsOnly && form.getRefundAmount().signum() == 0)) throw new BizException("资金退款金额必须大于0；纯积分订单请提交0元全单退积分");
         List<Allocation> allocations = allocate(orderId, form.getRefundAmount());
-        if (allocations.isEmpty() && !pointsOnly) {
-            throw new BizException("无可退款的支付方式");
-        }
-        BigDecimal balanceRefund = allocations.stream()
-                .filter(a -> a.payMethod == METHOD_BALANCE)
-                .map(a -> a.amount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        // 退款单 + 分摊行（处理中）
+        if (allocations.isEmpty() && !pointsOnly) throw new BizException("无可退款的支付方式");
+        BigDecimal balanceRefund = allocations.stream().filter(a -> a.payMethod == METHOD_BALANCE).map(a -> a.amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (balanceRefund.signum() > 0) assertRefundableSources(order);
         SalonRefundOrder refund = new SalonRefundOrder();
-        refund.setStoreId(order.getStoreId());
-        refund.setRefundNo("SR" + DateUtil.format(new java.util.Date(), "yyMMddHHmmss") + RandomUtil.randomNumbers(3));
-        refund.setOrderId(orderId);
-        refund.setOrderNo(order.getOrderNo());
-        refund.setMemberId(order.getMemberId());
-        refund.setRefundAmount(form.getRefundAmount());
+        refund.setStoreId(order.getStoreId()); refund.setRefundNo("SR" + IdUtil.getSnowflakeNextIdStr());
+        refund.setOrderId(orderId); refund.setOrderNo(order.getOrderNo()); refund.setMemberId(order.getMemberId()); refund.setRefundAmount(form.getRefundAmount());
         refundPointService.preview(order, refund);
         refund.setBalanceRefundAmount(balanceRefund);
-        refund.setReason(form.getReason());
-        refund.setStatus(SalonRefundOrder.STATUS_PROCESSING);
-        refundOrderMapper.insert(refund);
-
-        boolean channelPending = false;
+        refund.setReason(form.getReason()); refund.setStatus(SalonRefundOrder.STATUS_PROCESSING); refundOrderMapper.insert(refund);
         for (Allocation alloc : allocations) {
-            SalonRefundPayment row = new SalonRefundPayment();
-            row.setRefundId(refund.getId());
-            row.setPayMethod(alloc.payMethod);
-            row.setAmount(alloc.amount);
-            row.setChannelStatus(SalonRefundPayment.CHANNEL_STATUS_PROCESSING);
-            // 外部渠道行：绑定原支付流水调渠道退款（原路退回）；手动记账无流水 -> 线下退款（系统内记成功）
-            SalonPayRecord boundRecord = null;
+            SalonRefundPayment row = new SalonRefundPayment(); row.setRefundId(refund.getId()); row.setPayMethod(alloc.payMethod); row.setAmount(alloc.amount); row.setChannelStatus(SalonRefundPayment.CHANNEL_STATUS_PROCESSING);
             if (alloc.payMethod == METHOD_WXPAY || alloc.payMethod == METHOD_ALIPAY) {
-                String channel = alloc.payMethod == METHOD_WXPAY
-                        ? WxpayChannelService.CHANNEL : AlipayChannelService.CHANNEL;
-                boundRecord = payRecordMapper.selectOne(Wrappers.<SalonPayRecord>lambdaQuery()
-                        .eq(SalonPayRecord::getBizType, SalonPayRecord.BIZ_TYPE_ORDER)
-                        .eq(SalonPayRecord::getBizId, orderId)
-                        .eq(SalonPayRecord::getChannel, channel)
-                        .eq(SalonPayRecord::getStatus, SalonPayRecord.STATUS_PAID)
-                        .last("LIMIT 1"));
-                if (boundRecord != null) {
-                    row.setChannel(channel);
-                    row.setPayRecordId(boundRecord.getId());
-                    row.setOutRefundNo(refund.getRefundNo());
-                } else {
-                    row.setRemark("线下退款-无系统支付流水");
-                }
+                String channel = alloc.payMethod == METHOD_WXPAY ? WxpayChannelService.CHANNEL : AlipayChannelService.CHANNEL;
+                SalonPayRecord boundRecord = payRecordMapper.selectOne(Wrappers.<SalonPayRecord>lambdaQuery().eq(SalonPayRecord::getBizType, SalonPayRecord.BIZ_TYPE_ORDER).eq(SalonPayRecord::getBizId, orderId).eq(SalonPayRecord::getChannel, channel).eq(SalonPayRecord::getStatus, SalonPayRecord.STATUS_PAID).last("LIMIT 1"));
+                if (boundRecord != null) { row.setChannel(channel); row.setPayRecordId(boundRecord.getId()); row.setOutRefundNo(refund.getRefundNo()); }
+                else row.setRemark("线下退款-无系统支付流水");
             }
             refundPaymentMapper.insert(row);
-            if (row.getChannel() != null) {
-                ChannelRefundResult result = invokeChannelRefund(row, boundRecord, order.getTenantId(), form.getReason());
-                if (ChannelRefundResult.PROCESSING.equals(result.status())) {
-                    channelPending = true;
-                }
-            }
         }
+        return refund.getId();
+    }
 
-        // 无异步渠道行：同步确认生效（余额/积分退回 + 订单状态流转 + 流水 refunded，同一事务）
-        if (!channelPending) {
-            confirmExecutor.confirm(refund.getId());
+    @Override
+    public OrderRefundVO retry(Long refundId) {
+        assertNoOuterTransaction();
+        SalonRefundOrder refund = requireRefund(refundId);
+        storePermissionService.assertStoreAccessible(refund.getStoreId(), "无权限重试该订单退款");
+        if (refund.getStatus() == SalonRefundOrder.STATUS_SUCCESS) return getRefundVO(refundId);
+        if (refund.getStatus() != SalonRefundOrder.STATUS_PROCESSING) throw new BizException("历史失败退款已释放额度，不能直接重试，请人工核对资金");
+        processChannels(refundId, true);
+        return getRefundVO(refundId);
+    }
+
+    /** 事务外按行调用渠道；成功行永不重试，失败行复用原 outRefundNo。 */
+    private void processChannels(Long refundId, boolean failedOnly) {
+        SalonRefundOrder refund = refundOrderMapper.selectById(refundId);
+        if (refund == null) throw new BizException("退款单不存在");
+        if (refund.getStatus() == SalonRefundOrder.STATUS_SUCCESS) return;
+        if (refund.getStatus() != SalonRefundOrder.STATUS_PROCESSING) return;
+        List<SalonRefundPayment> rows = refundPaymentMapper.selectList(Wrappers.<SalonRefundPayment>lambdaQuery().eq(SalonRefundPayment::getRefundId, refundId).orderByAsc(SalonRefundPayment::getId));
+        for (SalonRefundPayment row : rows) {
+            if (row.getChannel() == null) continue;
+            if (failedOnly ? !SalonRefundPayment.CHANNEL_STATUS_FAILED.equals(row.getChannelStatus()) : !SalonRefundPayment.CHANNEL_STATUS_PROCESSING.equals(row.getChannelStatus())) continue;
+            submitPayment(row, refund);
         }
-        log.info("订单退款发起完成 orderId={} refundNo={} 金额={} 积分退回={} 状态={}",
-                orderId, refund.getRefundNo(), refund.getRefundAmount(), refund.getPointRefundPoints(),
-                channelPending ? "处理中(渠道异步)" : "已生效");
-        return getRefundVO(refund.getId());
+        finalizeIfReady(refundId);
+    }
+
+    @Override
+    public void retryPayment(Long paymentId) {
+        assertNoOuterTransaction();
+        SalonRefundPayment row = refundPaymentMapper.selectById(paymentId);
+        if (row == null || row.getChannel() == null || SalonRefundPayment.CHANNEL_STATUS_SUCCESS.equals(row.getChannelStatus())) return;
+        SalonRefundOrder refund = requireRefund(row.getRefundId());
+        if (refund.getStatus() != SalonRefundOrder.STATUS_PROCESSING) return;
+        submitPayment(row, refund);
+        finalizeIfReady(refund.getId());
+    }
+
+    private void submitPayment(SalonRefundPayment row, SalonRefundOrder refund) {
+        // 重读成功终态，重复工作进程最多以同一渠道幂等键发起，不生成新退款单号。
+        SalonRefundPayment current = refundPaymentMapper.selectById(row.getId());
+        if (current == null || SalonRefundPayment.CHANNEL_STATUS_SUCCESS.equals(current.getChannelStatus())) return;
+        SalonPayRecord record = row.getPayRecordId() == null ? null : payRecordMapper.selectById(row.getPayRecordId());
+        if (record == null) { confirmExecutor.recordPaymentResult(row.getId(), new ChannelRefundResult(ChannelRefundResult.FAILED, null, null), "原支付流水不存在"); return; }
+        ChannelRefundResult result;
+        try {
+            result = invokeChannelRefund(row, record, refund.getTenantId(), refund.getReason());
+        } catch (RuntimeException exception) {
+            confirmExecutor.recordPaymentResult(row.getId(), new ChannelRefundResult(ChannelRefundResult.PROCESSING, null, null), "渠道结果未知，等待查单或以原单号重试");
+            log.warn("渠道退款结果未知，保留原单号待查 refundId={} rowId={}", refund.getId(), row.getId(), exception);
+            return;
+        }
+        confirmExecutor.recordPaymentResult(row.getId(), result, ChannelRefundResult.FAILED.equals(result.status()) ? "渠道确认失败，请以原单号重试" : null);
+    }
+
+    private void finalizeIfReady(Long refundId) {
+        List<SalonRefundPayment> rows = refundPaymentMapper.selectList(Wrappers.<SalonRefundPayment>lambdaQuery().eq(SalonRefundPayment::getRefundId, refundId));
+        List<SalonRefundPayment> external = rows.stream().filter(r -> r.getChannel() != null).toList();
+        if (external.stream().anyMatch(r -> !SalonRefundPayment.CHANNEL_STATUS_SUCCESS.equals(r.getChannelStatus()))) return;
+        confirmExecutor.confirm(refundId);
+    }
+
+    private SalonRefundOrder requireRefund(Long refundId) {
+        SalonRefundOrder refund = refundOrderMapper.selectById(refundId);
+        if (refund == null) throw new BizException("退款单不存在");
+        return refund;
+    }
+
+    /** 编排入口不建立贯穿HTTP的事务同步会话，避免旧查询会话跨短事务复用。 */
+    private void assertNoOuterTransaction() {
+        if (TransactionSynchronizationManager.isActualTransactionActive()
+                || TransactionSynchronizationManager.isSynchronizationActive()) {
+            throw new BizException("退款编排必须在数据库事务之外调用");
+        }
+    }
+
+    /** 调用渠道前锁住会员和所有原消费批次，与退卡申请互斥。 */
+    private void assertRefundableSources(SalonOrder order) {
+        List<Long> batchIds = allocationMapper.selectList(Wrappers.<SalonBalanceAllocation>lambdaQuery()
+                        .eq(SalonBalanceAllocation::getMemberId, order.getMemberId()).eq(SalonBalanceAllocation::getOrderId, order.getId())
+                        .eq(SalonBalanceAllocation::getDirection, "CONSUME"))
+                .stream().map(SalonBalanceAllocation::getBatchId).distinct().toList();
+        if (batchIds.isEmpty()) throw new BizException("订单缺少储值批次原分配，不能退款");
+        List<SalonMemberBalanceBatch> sourceBatches = batchMapper.selectList(Wrappers.<SalonMemberBalanceBatch>lambdaQuery().in(SalonMemberBalanceBatch::getId, batchIds).last("FOR UPDATE"));
+        if (sourceBatches.size() != batchIds.size() || sourceBatches.stream().anyMatch(batch -> "REVERSED".equals(batch.getStatus()))) throw new BizException("原消费批次已退卡或缺失，不能恢复权益退款");
+        if (rechargeRefundMapper.selectCount(Wrappers.<SalonRechargeRefund>lambdaQuery().in(SalonRechargeRefund::getBatchId, batchIds)
+                .in(SalonRechargeRefund::getStatus, "REQUESTED", "PROCESSING", "FAILED")) > 0) throw new BizException("原消费批次正在退卡，请先完成退卡处理");
     }
 
     @Override
@@ -201,7 +242,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                 .toList();
     }
 
-    /** 分摊行渠道退款调用（事务内外部 HTTP，失败抛错整体回滚--与扫码出码同模式）；返回 PROCESSING 时由回调/查单兜底确认 */
+    /** 只做事务外 HTTP；异常由编排保留原单号与处理中状态。 */
     private ChannelRefundResult invokeChannelRefund(SalonRefundPayment row, SalonPayRecord record,
                                                     Long tenantId, String reason) {
         PayChannel payChannel = payChannels.stream()
@@ -215,13 +256,6 @@ public class OrderRefundServiceImpl implements OrderRefundService {
             ChannelRefundResult result = payChannel.refund(new RefundCommand(
                     record.getOutTradeNo(), row.getOutRefundNo(), row.getAmount(),
                     record.getAmount(), reason, notifyUrl), cfg);
-            if (ChannelRefundResult.FAILED.equals(result.status())) {
-                throw new BizException("渠道退款失败：" + row.getChannel());
-            }
-            refundPaymentMapper.update(null, Wrappers.<SalonRefundPayment>lambdaUpdate()
-                    .set(SalonRefundPayment::getChannelRefundNo, result.channelRefundNo())
-                    .set(SalonRefundPayment::getRawPayload, result.rawPayload())
-                    .eq(SalonRefundPayment::getId, row.getId()));
             return result;
         } catch (BizException e) {
             throw e;
@@ -232,7 +266,7 @@ public class OrderRefundServiceImpl implements OrderRefundService {
     }
 
     /**
-     * 贪心分摊：按优先级逐方式吃容量（原支付行金额 - 该方式累计已退，处理中+成功均占用）。
+     * 按原支付方式累计比例分摊，处理中与成功退款均占用原额度。
      * 手动结算的同方式多行按容量聚合，不逐行绑定。
      */
     private List<Allocation> allocate(Long orderId, BigDecimal refundAmount) {
@@ -258,23 +292,22 @@ public class OrderRefundServiceImpl implements OrderRefundService {
                         .stream()
                         .collect(Collectors.groupingBy(SalonRefundPayment::getPayMethod,
                                 Collectors.reducing(BigDecimal.ZERO, SalonRefundPayment::getAmount, BigDecimal::add)));
+        List<Integer> methods = paidByMethod.keySet().stream().sorted().toList();
+        BigDecimal already = refundedByMethod.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal cumulative = already.add(refundAmount);
+        BigDecimal paid = paidByMethod.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (cumulative.compareTo(paid) > 0) throw new BizException("退款金额超过原支付额度");
+        List<BigDecimal> increments = com.wangjin.salon.service.service.MoneyAllocation.incremental(refundAmount,
+                methods.stream().map(paidByMethod::get).toList(),
+                methods.stream().map(m -> refundedByMethod.getOrDefault(m, BigDecimal.ZERO)).toList());
         List<Allocation> result = new ArrayList<>();
-        BigDecimal remaining = refundAmount;
-        for (int method : ALLOCATE_PRIORITY) {
-            if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
-                break;
-            }
-            BigDecimal capacity = paidByMethod.getOrDefault(method, BigDecimal.ZERO)
-                    .subtract(refundedByMethod.getOrDefault(method, BigDecimal.ZERO))
-                    .max(BigDecimal.ZERO);
-            if (capacity.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
-            }
-            BigDecimal take = remaining.min(capacity);
-            result.add(new Allocation(method, take));
-            remaining = remaining.subtract(take);
+        for (int i = 0; i < methods.size(); i++) {
+            int method = methods.get(i);
+            BigDecimal take = increments.get(i);
+            if (take.signum() > 0) result.add(new Allocation(method, take));
+            else if (take.signum() < 0) throw new BizException("原支付比例分配发生逆向差额，请先处理历史退款");
         }
-        return remaining.compareTo(BigDecimal.ZERO) > 0 ? List.of() : result;
+        return result;
     }
 
     /** 订单已占用退款额度（处理中+成功退款单汇总，防并发/处理中超退） */

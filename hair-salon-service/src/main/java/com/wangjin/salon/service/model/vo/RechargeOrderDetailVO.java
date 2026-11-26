@@ -22,4 +22,6 @@ public class RechargeOrderDetailVO extends RechargeOrderPageVO {
     private Long storeId;
     @Schema(description = "充值活动ID")
     private Long activityId;
+    @Schema(description = "充值成功时完整活动规则快照（JSON文本）")
+    private String activitySnapshot;
 }

@@ -2,6 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Loader2 } from 'lucide-react';
 import { payConfigApi } from '@/shared/api/modules/payConfigApi';
 import { rechargeApi, rechargeActivityApi } from '@/shared/api/modules/rechargeApi';
+import { orderApi } from '@/shared/api/modules/orderApi';
+import { memberApi } from '@/shared/api/modules/memberApi';
+import type { OrderStaffOption } from '@/features/order/model/orderTypes';
 import type { RechargeActivityOption, RechargePreviewVO } from '@/features/recharge/model/rechargeTypes';
 import { GIFT_SOURCE_LABEL, RECHARGE_PAY_METHODS } from '@/features/recharge/model/rechargeTypes';
 import { Button } from '@/shared/ui/Button';
@@ -51,6 +54,8 @@ export function RechargeDialog({
   const [amount, setAmount] = useState('');
   const [payMethod, setPayMethod] = useState('1');
   const [remark, setRemark] = useState('');
+  const [salesStaffId, setSalesStaffId] = useState('');
+  const [salesStaffOptions, setSalesStaffOptions] = useState<OrderStaffOption[]>([]);
   const [activities, setActivities] = useState<RechargeActivityOption[]>([]);
   const [preview, setPreview] = useState<RechargePreviewVO | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -68,6 +73,9 @@ export function RechargeDialog({
       setAmount('');
       setPayMethod('1');
       setRemark('');
+      setSalesStaffId('');
+      setSalesStaffOptions([]);
+      if (memberId) void memberApi.detail(memberId).then((member) => member.storeId ? orderApi.staffOptions(member.storeId) : []).then(setSalesStaffOptions).catch(() => setSalesStaffOptions([]));
       setPreview(null);
       setError('');
       setScan(null);
@@ -82,7 +90,7 @@ export function RechargeDialog({
         )
         .catch(() => setScanChannels([]));
     }
-  }, [open]);
+  }, [memberId, open]);
 
   // 扫码支付轮询：已支付则刷新会员资产并关闭
   useEffect(() => {
@@ -163,6 +171,7 @@ export function RechargeDialog({
           memberId,
           amount: amountNum,
           payMethod: activeScan.payMethod,
+          salesStaffId: salesStaffId || undefined,
           remark: remark.trim() || undefined,
         };
         const prepay = await rechargeApi.scanPrepay(activeScan.channel, payload);
@@ -177,6 +186,7 @@ export function RechargeDialog({
           memberId,
           amount: amountNum,
           payMethod: Number(payMethod),
+          salesStaffId: salesStaffId || undefined,
           remark: remark.trim() || undefined,
         });
         onRecharged();
@@ -292,6 +302,12 @@ export function RechargeDialog({
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
+          <Field label="充值销售归属" hint="未选择时进入待补归属，不以收银操作人代替">
+            <Select onChange={(e) => setSalesStaffId(e.target.value)} value={salesStaffId}>
+              <option value="">待补归属</option>
+              {salesStaffOptions.map((staff) => <option key={String(staff.id)} value={String(staff.id)}>{staff.name}</option>)}
+            </Select>
+          </Field>
           <Field label="支付方式" required>
             <Select onChange={(e) => setPayMethod(e.target.value)} value={payMethod}>
               {scanChannels.includes('wxpay') ? (

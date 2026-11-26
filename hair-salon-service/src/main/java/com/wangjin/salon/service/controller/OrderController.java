@@ -121,6 +121,15 @@ public class OrderController {
         return Result.success(orderRefundService.apply(id, form));
     }
 
+    @Operation(summary = "以原退款单号重试失败渠道分摊")
+    @PostMapping("/refunds/{id}/retry")
+    @PreventDuplicateResubmit
+    @PreAuthorize("hasAuthority('biz:order:refund')")
+    @QueryDict
+    public Result<OrderRefundVO> refundRetry(@PathVariable Long id) {
+        return Result.success(orderRefundService.retry(id));
+    }
+
     @Operation(summary = "退款资金与积分权益预览（成功确认时最终计算）")
     @GetMapping("/{id}/refund-preview")
     @PreAuthorize("hasAuthority('biz:order:refund')")

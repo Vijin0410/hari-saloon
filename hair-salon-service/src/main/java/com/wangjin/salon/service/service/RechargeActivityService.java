@@ -7,6 +7,7 @@ import com.wangjin.salon.service.model.form.RechargeActivityForm;
 import com.wangjin.salon.service.model.query.RechargeActivityPageQuery;
 import com.wangjin.salon.service.model.vo.RechargeActivityOptionVO;
 import com.wangjin.salon.service.model.vo.RechargeActivityPageVO;
+import com.wangjin.salon.service.model.vo.RechargeActivityDetailVO;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -15,11 +16,17 @@ public interface RechargeActivityService extends IService<SalonRechargeActivity>
 
     Page<RechargeActivityPageVO> getPage(RechargeActivityPageQuery query);
 
-    RechargeActivityForm getForm(Long id);
+    RechargeActivityDetailVO getForm(Long id);
 
     Long save(RechargeActivityForm form);
 
     boolean update(Long id, RechargeActivityForm form);
+
+    /** 发布草稿为不可变规则版本。 */
+    boolean publish(Long id);
+
+    /** 停用已发布版本，仅影响后续充值。 */
+    boolean disable(Long id);
 
     boolean delete(String ids);
 
@@ -35,4 +42,7 @@ public interface RechargeActivityService extends IService<SalonRechargeActivity>
      * @return 命中活动（无则 null）
      */
     SalonRechargeActivity matchBest(BigDecimal amount);
+
+    /** 在指定门店内匹配生效活动。 */
+    SalonRechargeActivity matchBest(BigDecimal amount, Long storeId);
 }

@@ -19,4 +19,8 @@ public class RechargePreviewVO {
     private Integer giftSource;
     @Schema(description = "赠送是否冻结至次月：1是 0否")
     private Integer giftFrozen;
+    @Schema(description = "命中的活动发布版本号")
+    private Integer activityVersionNo;
+    @Schema(description = "活动完整规则快照（JSON文本）")
+    private String activitySnapshot;
 }

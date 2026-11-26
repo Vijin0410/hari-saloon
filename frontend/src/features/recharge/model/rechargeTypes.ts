@@ -5,21 +5,45 @@ export interface RechargeActivityPageVO {
   id: EntityId;
   name: string;
   thresholdAmount: number;
-  giftAmount: number;
+  giftAmount: number | null;
   startTime?: string;
   endTime?: string;
   sort?: number;
   status?: number;
   status_text?: string;
   remark?: string;
+  giftMode?: 'FIXED' | 'RATE' | string;
+  giftRate?: number | null;
+  giftCap?: number | null;
+  freezeMode?: 'NONE' | 'DAYS' | 'NEXT_MONTH' | 'UNTIL_DATE' | string;
+  freezeDays?: number | null;
+  unfreezeTime?: string | null;
+  giftValidDays?: number | null;
+  giftExpireTime?: string | null;
+  principalUsableWhenFrozen?: number;
+  giftIndependentUse?: number;
+  nearExpiryPriority?: number;
+  minConsumeAmount?: number | null;
+  singleUseLimit?: number | null;
+  periodUseLimit?: number | null;
+  periodDays?: number | null;
+  allowMemberDiscount?: number;
+  allowPoints?: number;
+  allowOtherDiscount?: number;
+  allowedStoreIds?: string | null;
+  allowedItemTypes?: string | null;
+  allowedItemIds?: string | null;
+  versionNo?: number;
+  publishStatus?: 'DRAFT' | 'PUBLISHED' | 'DISABLED' | string;
+  publishedAt?: string;
   createTime?: string;
 }
 
-export interface RechargeActivityFormPayload {
+export interface RechargeActivityFormPayload extends Omit<RechargeActivityPageVO, 'id' | 'status' | 'thresholdAmount' | 'giftAmount' | 'startTime' | 'endTime'> {
   id?: EntityId;
   name: string;
   thresholdAmount: number;
-  giftAmount: number;
+  giftAmount: number | null;
   startTime?: string | null;
   endTime?: string | null;
   sort?: number;
@@ -97,6 +121,7 @@ export interface RechargeCreatePayload {
   memberId: EntityId;
   amount: number;
   payMethod: number;
+  salesStaffId?: EntityId;
   remark?: string;
 }
 
@@ -113,6 +138,32 @@ export interface RechargePayStatusVO {
   rechargeId: EntityId;
   status: number;
   payTime?: string;
+}
+
+/** 原充值单的退卡或撤销处理记录。 */
+export interface RechargeRefundVO {
+  id?: EntityId;
+  rechargeOrderId: EntityId;
+  batchId: EntityId;
+  refundNo?: string;
+  refundType: 'REVERSAL' | 'RETURN_CARD' | string;
+  principalAmount: number;
+  giftAmount: number;
+  frozenAmount: number;
+  netValueAmount?: number | null;
+  payMethod?: number;
+  channel?: string | null;
+  status?: string;
+  channelRefundNo?: string;
+  reason?: string;
+  evidenceReference?: string;
+  lastError?: string;
+  successTime?: string;
+}
+
+export interface RechargeRefundPayload {
+  refundType: 'REVERSAL' | 'RETURN_CARD';
+  reason: string;
 }
 
 /** 赠送来源文案 */

@@ -17,7 +17,9 @@
 
 ## 数据库应用顺序
 
-本轮新增脚本默认不会自动运行（`sql.init.mode=never`）。基线为已有系统初始化结构、字典、角色、门店及支付/退款能力。全新环境先按README完成 `schema.sql`、`data.sql` 及原有基线迁移，再依次应用：
+2026-11-27 已将以下迁移的结构和系统种子汇总到 boot 资源目录。全新生产环境只执行 `schema.sql → init_data.sql`，开发空库执行 `schema.sql → data.sql`，无需补跑历史迁移。默认不会自动运行（`sql.init.mode=never`）。
+
+以下顺序仅保留供尚未升级的已有环境参考：
 
 1. `sql/migrate-p8-p9-finance.sql`（财务快照及经营财务父菜单）。
 2. `sql/migrate-activity-versioning.sql`。

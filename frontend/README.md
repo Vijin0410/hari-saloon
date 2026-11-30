@@ -23,7 +23,7 @@ npm run dev
 
 默认后端地址：`http://localhost:8080`
 
-默认账号：`admin / admin123`
+系统管理员账号：`admin`，初始密码使用部署时约定的强密码。租户管理员/新增用户初始密码默认为 `default_password`，首次登录须改密。
 
 ## 常用命令
 

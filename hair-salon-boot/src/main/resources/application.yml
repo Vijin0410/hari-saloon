@@ -16,11 +16,11 @@ spring:
       max-request-size: 50MB
   sql:
     init:
-      # 首次启动建表；表已存在后可改为 never
+      # 新部署手工依次执行 schema.sql、init_data.sql；data.sql 仅用于开发环境。
       mode: never
       schema-locations: classpath:schema.sql
-      data-locations: classpath:data.sql
-      continue-on-error: true
+      data-locations: classpath:init_data.sql
+      continue-on-error: false
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml
@@ -87,7 +87,7 @@ wj:
     endpoint-enabled: false
   # 后台建人/开通租户初始密码与密码策略；生产请覆盖
   salon:
-    default-password: admin123
+    default-password: default_password
     # 密码过期天数：<=0 不启用过期强制改密（仍保留逻辑）；>0 时距上次改密超过该天数须重置
     # 无论是否启用过期，last_password_change_time IS NULL（首次/管理员重置后）仍强制改密
     password-expire-days: 0

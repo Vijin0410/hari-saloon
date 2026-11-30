@@ -47,11 +47,15 @@ mvn clean install -DskipTests
 # 1. 创建数据库（仅一次）
 # CREATE DATABASE hair_salon;
 
-# 2. 编译
+# 2. 初始化系统数据（完整结构与默认系统数据，无需补跑历史迁移）
+psql -X -v ON_ERROR_STOP=1 -U postgres -d hair_salon -f hair-salon-boot/src/main/resources/schema.sql
+psql -X -v ON_ERROR_STOP=1 -U postgres -d hair_salon -f hair-salon-boot/src/main/resources/init_data.sql
+
+# 3. 编译
 cd hair-salon
 mvn clean package -DskipTests
 
-# 3. 运行
+# 4. 运行
 java -jar hair-salon-boot/target/hair-salon-boot-1.0.0-SNAPSHOT.jar
 ```
 
@@ -66,7 +70,9 @@ java -jar hair-salon-boot/target/hair-salon-boot-1.0.0-SNAPSHOT.jar
 
 | 用户名 | 密码 |
 |--------|------|
-| admin | admin123 |
+| admin（系统租户 default） | 使用部署时约定的系统管理员强密码；脚本仅存 BCrypt 哈希 |
+
+系统管理员与新建用户首次登录均须改密。开通租户管理员/新增用户未指定密码时，初始密码为 `default_password`（可通过 `wj.salon.default-password` 覆盖）。重复运行种子不会重置已有用户的密码。
 
 ## 系统管理 API（P0）
 
@@ -109,7 +115,7 @@ Page<UserBO> getUserPage(...);
 # 登录（JWT 含 roles / permissions）
 curl -s -X POST http://localhost:8080/auth/login \
   -H "Content-Type: application/json" \
-  -d "{\"username\":\"admin\",\"password\":\"admin123\"}"
+  -d '{"username":"admin","password":"<系统管理员初始密码>"}'
 
 # 当前用户
 curl -s http://localhost:8080/auth/me \
@@ -130,16 +136,29 @@ curl -s http://localhost:8080/api/ping \
 
 ## SQL
 
-- 表结构：`hair-salon-boot/src/main/resources/schema.sql`
-- 种子数据：`data.sql`（admin/ROOT 角色/系统菜单/gender·status 字典）
-- 当前 yml 默认 `spring.sql.init.mode=never`；**首次建表**可临时改为 `always`，或手工：
+- `hair-salon-boot/src/main/resources/schema.sql`：当前版本完整结构，包含后续 ALTER、索引、约束与中文注释。
+- `init_data.sql`：生产新部署的默认系统数据，仅含系统租户、ROOT 管理员、全部菜单/按钮、通用字典和会员等级/标签开通模板；不创建示例营业门店或开发租户。
+- `data.sql`：开发环境汇总种子，包含上述系统数据和明确标记的开发租户、门店及示例业务资料；生产环境不执行。
+- 新建正式租户由代码创建管理员、租户管理员/店长/员工角色及对应菜单，可选创建初始门店、复制会员等级/标签和勾选的字典。服务/商品、分类及充值活动由租户按经营需要维护。
+- `spring.sql.init.mode=never` 保留手工部署；如临时启用 `always`，默认也读取 `init_data.sql` 且遇错终止。
+
+生产新库只需执行：
 
 ```bash
-psql -U postgres -d hair_salon -f hair-salon-boot/src/main/resources/schema.sql
-psql -U postgres -d hair_salon -f hair-salon-boot/src/main/resources/data.sql
+psql -X -v ON_ERROR_STOP=1 -U postgres -d hair_salon -f hair-salon-boot/src/main/resources/schema.sql
+psql -X -v ON_ERROR_STOP=1 -U postgres -d hair_salon -f hair-salon-boot/src/main/resources/init_data.sql
 ```
 
-- 已有仅 `sys_user` 的库需执行完整 schema 增量建其余表
+开发空库使用 `schema.sql → data.sql`。已有环境按适用的 `sql/migrate-*.sql` 增量升级；初始化文件不重置已有密码或覆盖人工授权，不用重新灌种子替代存量升级。
+
+后续开发必须同步汇总：DDL/ALTER 写入 `schema.sql`，菜单、字典等种子写入 `data.sql`；开发专用数据放在 `-- @development-begin` / `-- @development-end` 内。角色默认权限维护 `PresetRoleMenus.java`，按权限标识选择并自动补齐父目录，随后生成生产种子：
+
+```bash
+python scripts/sync_init_data.py
+python scripts/sync_init_data.py --check
+```
+
+`init_data.sql` 为生成文件，应提交到仓库供部署直接执行。新增迁移脚本不能替代上述汇总。`BootstrapDataIntegrationTest` 验证空库初始化、重复执行、开发数据归属、三类角色菜单和真实租户开通；设置 `SALON_TEST_DB_URL/USER/PASSWORD` 后运行 `mvn -pl hair-salon-service -am test`，只操作随机临时 schema。
 
 ## 依赖关系
 

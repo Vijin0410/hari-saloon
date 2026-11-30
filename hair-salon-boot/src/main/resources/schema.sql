@@ -1,3 +1,5 @@
+-- PostgreSQL 全量结构：新部署执行本文件后执行 init_data.sql，无需补跑历史迁移。
+-- 后续新增/修改表结构必须同步汇总本文件（包括 ALTER、索引、约束及注释）。
 -- PostgreSQL：系统管理表（含多租户 tenant_id）
 -- tenant_id：NOT NULL，无库级 DEFAULT，避免遗漏赋值时静默落到 1
 -- 写入由应用 MetaObjectHandler / 业务显式赋值；种子数据在 data.sql 里写死 tenant_id=1
@@ -1395,3 +1397,543 @@ CREATE INDEX IF NOT EXISTS idx_finance_refund_date ON salon_refund_order (store_
     WHERE deleted = 0 AND status = 1;
 CREATE INDEX IF NOT EXISTS idx_finance_balance_date ON salon_member_balance_log (store_id, balance_type, create_time)
     WHERE deleted = 0;
+
+
+-- 已汇总：migrate-activity-versioning.sql
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS gift_mode varchar(16);
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS gift_rate numeric(12, 6);
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS gift_cap numeric(12, 2);
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS freeze_mode varchar(16);
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS freeze_days int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS unfreeze_time timestamp;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS gift_valid_days int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS gift_expire_time timestamp;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS principal_usable_when_frozen int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS gift_independent_use int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS near_expiry_priority int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS min_consume_amount numeric(12, 2);
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS single_use_limit numeric(12, 2);
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS period_use_limit numeric(12, 2);
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS period_days int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS allow_member_discount int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS allow_points int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS allow_other_discount int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS allowed_store_ids text;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS allowed_item_types text;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS allowed_item_ids text;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS version_no int4;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS publish_status varchar(16);
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS published_at timestamp;
+ALTER TABLE salon_recharge_activity ADD COLUMN IF NOT EXISTS published_by int8;
+ALTER TABLE salon_recharge_activity ALTER COLUMN gift_amount DROP NOT NULL;
+CREATE TABLE IF NOT EXISTS salon_recharge_activity_version (
+    id int8 PRIMARY KEY, tenant_id int8 NOT NULL, activity_id int8 NOT NULL, version_no int4 NOT NULL,
+    rule_snapshot text NOT NULL, create_by int8, create_time timestamp, update_by int8, update_time timestamp,
+    deleted int4 NOT NULL DEFAULT 0,
+    CONSTRAINT uk_recharge_activity_version UNIQUE (tenant_id, activity_id, version_no)
+);
+COMMENT ON TABLE salon_recharge_activity_version IS '充值活动不可变发布版本';
+COMMENT ON COLUMN salon_recharge_activity_version.id IS '发布版本ID';
+COMMENT ON COLUMN salon_recharge_activity_version.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_recharge_activity_version.activity_id IS '活动模板ID';
+COMMENT ON COLUMN salon_recharge_activity_version.version_no IS '活动发布版本号';
+COMMENT ON COLUMN salon_recharge_activity_version.rule_snapshot IS '完整活动规则快照JSON';
+COMMENT ON COLUMN salon_recharge_activity_version.create_by IS '发布人ID';
+COMMENT ON COLUMN salon_recharge_activity_version.create_time IS '发布时间';
+COMMENT ON COLUMN salon_recharge_activity_version.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_recharge_activity_version.update_time IS '更新时间';
+COMMENT ON COLUMN salon_recharge_activity_version.deleted IS '逻辑删除标记';
+CREATE INDEX IF NOT EXISTS idx_salon_recharge_activity_publish
+    ON salon_recharge_activity (tenant_id, publish_status, status, threshold_amount)
+    WHERE deleted = 0;
+COMMENT ON COLUMN salon_recharge_activity.gift_mode IS '赠送模式（FIXED=固定金额，RATE=按比例）';
+COMMENT ON COLUMN salon_recharge_activity.gift_rate IS '赠送比例（0.10表示10%）';
+COMMENT ON COLUMN salon_recharge_activity.gift_cap IS '按比例赠送上限（NULL=不限制）';
+COMMENT ON COLUMN salon_recharge_activity.freeze_mode IS '赠送冻结模式（NONE/DAYS/NEXT_MONTH/UNTIL_DATE）';
+COMMENT ON COLUMN salon_recharge_activity.freeze_days IS '赠送冻结天数（DAYS模式）';
+COMMENT ON COLUMN salon_recharge_activity.unfreeze_time IS '指定解冻时间（UNTIL_DATE模式）';
+COMMENT ON COLUMN salon_recharge_activity.gift_valid_days IS '赠送有效天数（NULL=不设置）';
+COMMENT ON COLUMN salon_recharge_activity.gift_expire_time IS '赠送失效时间（NULL=按有效天数或长期有效）';
+COMMENT ON COLUMN salon_recharge_activity.principal_usable_when_frozen IS '冻结期间本金是否可用（1=是 0=否）';
+COMMENT ON COLUMN salon_recharge_activity.gift_independent_use IS '赠送是否允许独立使用（1=是 0=否）';
+COMMENT ON COLUMN salon_recharge_activity.near_expiry_priority IS '是否临期赠送优先（1=是 0=否）';
+COMMENT ON COLUMN salon_recharge_activity.min_consume_amount IS '赠送最低消费金额';
+COMMENT ON COLUMN salon_recharge_activity.single_use_limit IS '单笔赠送使用上限';
+COMMENT ON COLUMN salon_recharge_activity.period_use_limit IS '周期赠送使用上限';
+COMMENT ON COLUMN salon_recharge_activity.period_days IS '周期使用上限的周期天数';
+COMMENT ON COLUMN salon_recharge_activity.allow_member_discount IS '是否允许与会员折扣叠加（1=是 0=否）';
+COMMENT ON COLUMN salon_recharge_activity.allow_points IS '是否允许与积分抵扣叠加（1=是 0=否）';
+COMMENT ON COLUMN salon_recharge_activity.allow_other_discount IS '是否允许与其他优惠叠加（1=是 0=否）';
+COMMENT ON COLUMN salon_recharge_activity.allowed_store_ids IS '适用门店ID JSON数组（NULL=全部门店）';
+COMMENT ON COLUMN salon_recharge_activity.allowed_item_types IS '适用项目/商品类型 JSON数组（NULL=全部类型）';
+COMMENT ON COLUMN salon_recharge_activity.allowed_item_ids IS '适用项目/商品ID JSON数组（NULL=全部项目）';
+COMMENT ON COLUMN salon_recharge_activity.version_no IS '发布版本号，每次发布递增';
+COMMENT ON COLUMN salon_recharge_activity.publish_status IS '发布状态（DRAFT/PUBLISHED/DISABLED）';
+COMMENT ON COLUMN salon_recharge_activity.published_at IS '发布时间';
+COMMENT ON COLUMN salon_recharge_activity.published_by IS '发布人ID';
+ALTER TABLE salon_recharge_order ADD COLUMN IF NOT EXISTS activity_version_no int4;
+ALTER TABLE salon_recharge_order ADD COLUMN IF NOT EXISTS activity_snapshot text;
+COMMENT ON COLUMN salon_recharge_order.activity_version_no IS '充值成功时命中的活动发布版本号';
+COMMENT ON COLUMN salon_recharge_order.activity_snapshot IS '充值成功时完整活动规则快照（JSON文本）';
+
+
+-- 已汇总：migrate-balance-batches.sql
+CREATE TABLE IF NOT EXISTS salon_member_balance_batch (
+    id int8 NOT NULL PRIMARY KEY, tenant_id int8 NOT NULL, store_id int8 NOT NULL, member_id int8 NOT NULL,
+    recharge_order_id int8, source_type varchar(16) NOT NULL,
+    principal_original numeric(12,2) NOT NULL DEFAULT 0, gift_original numeric(12,2) NOT NULL DEFAULT 0,
+    principal_remaining numeric(12,2) NOT NULL DEFAULT 0, gift_remaining numeric(12,2) NOT NULL DEFAULT 0,
+    frozen_gift_remaining numeric(12,2) NOT NULL DEFAULT 0, unfrozen_time timestamp, unlock_at timestamp, expire_time timestamp,
+    restriction_json text, net_value_total numeric(12,2), net_value_remaining numeric(12,2), fee_status varchar(16) NOT NULL DEFAULT 'PENDING',
+    status varchar(16) NOT NULL DEFAULT 'ACTIVE', create_by int8, create_time timestamp,
+    update_by int8, update_time timestamp, deleted int4 DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_balance_batch_recharge ON salon_member_balance_batch(tenant_id,recharge_order_id) WHERE deleted=0 AND recharge_order_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_balance_batch_member ON salon_member_balance_batch(tenant_id,member_id,status,expire_time,create_time) WHERE deleted=0;
+COMMENT ON TABLE salon_member_balance_batch IS '会员储值权益批次（本金/赠送原始构成及剩余）';
+COMMENT ON COLUMN salon_member_balance_batch.id IS '批次ID';
+COMMENT ON COLUMN salon_member_balance_batch.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_member_balance_batch.store_id IS '充值门店ID';
+COMMENT ON COLUMN salon_member_balance_batch.member_id IS '会员ID';
+COMMENT ON COLUMN salon_member_balance_batch.recharge_order_id IS '来源充值单ID';
+COMMENT ON COLUMN salon_member_balance_batch.source_type IS '来源类型（RECHARGE/MANUAL/TRANSFER）';
+COMMENT ON COLUMN salon_member_balance_batch.principal_original IS '原始本金面额';
+COMMENT ON COLUMN salon_member_balance_batch.gift_original IS '原始赠送面额';
+COMMENT ON COLUMN salon_member_balance_batch.principal_remaining IS '剩余本金面额';
+COMMENT ON COLUMN salon_member_balance_batch.gift_remaining IS '剩余赠送面额';
+COMMENT ON COLUMN salon_member_balance_batch.frozen_gift_remaining IS '仍冻结、不可参与核销的赠送余额';
+COMMENT ON COLUMN salon_member_balance_batch.unfrozen_time IS '实际解冻时间';
+COMMENT ON COLUMN salon_member_balance_batch.unlock_at IS '按充值活动快照约定的赠送解冻时间';
+COMMENT ON COLUMN salon_member_balance_batch.expire_time IS '赠送权益失效时间';
+COMMENT ON COLUMN salon_member_balance_batch.restriction_json IS '活动使用限制快照JSON';
+COMMENT ON COLUMN salon_member_balance_batch.net_value_total IS '渠道费用确认后的商家净入账价值，未知为NULL';
+COMMENT ON COLUMN salon_member_balance_batch.net_value_remaining IS '剩余商家净入账价值';
+COMMENT ON COLUMN salon_member_balance_batch.fee_status IS '费用状态（PENDING/CONFIRMED）';
+COMMENT ON COLUMN salon_member_balance_batch.status IS '批次状态（ACTIVE/EXPIRED/REVERSED）';
+COMMENT ON COLUMN salon_member_balance_batch.create_by IS '创建人ID';
+COMMENT ON COLUMN salon_member_balance_batch.create_time IS '创建时间';
+COMMENT ON COLUMN salon_member_balance_batch.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_member_balance_batch.update_time IS '更新时间';
+COMMENT ON COLUMN salon_member_balance_batch.deleted IS '逻辑删除标记';
+CREATE TABLE IF NOT EXISTS salon_balance_allocation (
+    id int8 NOT NULL PRIMARY KEY, tenant_id int8 NOT NULL, member_id int8 NOT NULL, batch_id int8 NOT NULL,
+    direction varchar(16) NOT NULL, order_id int8, order_item_id int8, refund_id int8, source_allocation_id int8,
+    face_amount numeric(12,2) NOT NULL DEFAULT 0, principal_amount numeric(12,2) NOT NULL DEFAULT 0,
+    gift_amount numeric(12,2) NOT NULL DEFAULT 0, net_value_amount numeric(12,2),
+    create_by int8, create_time timestamp, update_by int8, update_time timestamp, deleted int4 DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_balance_alloc_order ON salon_balance_allocation(tenant_id,order_id,direction) WHERE deleted=0;
+CREATE INDEX IF NOT EXISTS idx_balance_alloc_refund ON salon_balance_allocation(tenant_id,refund_id) WHERE deleted=0;
+CREATE INDEX IF NOT EXISTS idx_balance_alloc_batch ON salon_balance_allocation(tenant_id,batch_id,create_time) WHERE deleted=0;
+COMMENT ON TABLE salon_balance_allocation IS '储值批次消费/退款原构成分配明细';
+COMMENT ON COLUMN salon_balance_allocation.id IS '分配ID';
+COMMENT ON COLUMN salon_balance_allocation.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_balance_allocation.member_id IS '会员ID';
+COMMENT ON COLUMN salon_balance_allocation.batch_id IS '储值批次ID';
+COMMENT ON COLUMN salon_balance_allocation.direction IS '方向（CONSUME消费/REFUND退款/REVERSAL撤销）';
+COMMENT ON COLUMN salon_balance_allocation.order_id IS '关联订单ID';
+COMMENT ON COLUMN salon_balance_allocation.order_item_id IS '关联订单行ID';
+COMMENT ON COLUMN salon_balance_allocation.refund_id IS '关联退款单ID';
+COMMENT ON COLUMN salon_balance_allocation.source_allocation_id IS '退款对应原消费分配ID';
+COMMENT ON COLUMN salon_balance_allocation.face_amount IS '顾客权益面额';
+COMMENT ON COLUMN salon_balance_allocation.principal_amount IS '其中本金面额';
+COMMENT ON COLUMN salon_balance_allocation.gift_amount IS '其中赠送面额';
+COMMENT ON COLUMN salon_balance_allocation.net_value_amount IS '对应商家净入账价值，渠道费用待确认时为空';
+COMMENT ON COLUMN salon_balance_allocation.create_by IS '创建人ID';
+COMMENT ON COLUMN salon_balance_allocation.create_time IS '创建时间';
+COMMENT ON COLUMN salon_balance_allocation.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_balance_allocation.update_time IS '更新时间';
+COMMENT ON COLUMN salon_balance_allocation.deleted IS '逻辑删除标记';
+CREATE TABLE IF NOT EXISTS salon_order_line_settlement (
+    id int8 NOT NULL PRIMARY KEY, tenant_id int8 NOT NULL, order_id int8 NOT NULL, order_item_id int8 NOT NULL,
+    labor_base numeric(12,2) NOT NULL DEFAULT 0, point_amount numeric(12,2) NOT NULL DEFAULT 0,
+    balance_amount numeric(12,2) NOT NULL DEFAULT 0, external_amount numeric(12,2) NOT NULL DEFAULT 0,
+    create_by int8, create_time timestamp, update_by int8, update_time timestamp, deleted int4 DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_order_line_settlement ON salon_order_line_settlement(tenant_id,order_id,order_item_id) WHERE deleted=0;
+COMMENT ON TABLE salon_order_line_settlement IS '订单逐行劳动基数及支付构成快照';
+COMMENT ON COLUMN salon_order_line_settlement.id IS '结算快照ID';
+COMMENT ON COLUMN salon_order_line_settlement.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_order_line_settlement.order_id IS '订单ID';
+COMMENT ON COLUMN salon_order_line_settlement.order_item_id IS '订单行ID';
+COMMENT ON COLUMN salon_order_line_settlement.labor_base IS '劳动计提基数（折后、支付前）';
+COMMENT ON COLUMN salon_order_line_settlement.point_amount IS '积分支付折算面额';
+COMMENT ON COLUMN salon_order_line_settlement.balance_amount IS '储值余额支付面额';
+COMMENT ON COLUMN salon_order_line_settlement.external_amount IS '外部支付面额';
+COMMENT ON COLUMN salon_order_line_settlement.create_by IS '创建人ID';
+COMMENT ON COLUMN salon_order_line_settlement.create_time IS '创建时间';
+COMMENT ON COLUMN salon_order_line_settlement.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_order_line_settlement.update_time IS '更新时间';
+COMMENT ON COLUMN salon_order_line_settlement.deleted IS '逻辑删除标记';
+CREATE TABLE IF NOT EXISTS salon_recharge_refund (
+    id int8 PRIMARY KEY, tenant_id int8 NOT NULL, recharge_order_id int8 NOT NULL, batch_id int8 NOT NULL,
+    member_id int8 NOT NULL, store_id int8 NOT NULL, refund_no varchar(32) NOT NULL,
+    refund_type varchar(24) NOT NULL, principal_amount numeric(12,2) NOT NULL,
+    gift_amount numeric(12,2) NOT NULL, frozen_amount numeric(12,2) NOT NULL,
+    net_value_amount numeric(12,2), pay_method int4, pay_record_id int8, channel varchar(32),
+    status varchar(24) NOT NULL, channel_refund_no varchar(128), raw_payload text,
+    reason varchar(500) NOT NULL, evidence_reference varchar(500), last_error varchar(1000), success_time timestamp,
+    create_by int8, create_time timestamp, update_by int8, update_time timestamp, deleted int4 DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uk_recharge_refund_batch ON salon_recharge_refund(tenant_id,batch_id) WHERE deleted=0;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_recharge_refund_no ON salon_recharge_refund(tenant_id,refund_no) WHERE deleted=0;
+COMMENT ON TABLE salon_recharge_refund IS '充值撤销与整批剩余权益退卡单据';
+COMMENT ON COLUMN salon_recharge_refund.id IS '退款单ID';
+COMMENT ON COLUMN salon_recharge_refund.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_recharge_refund.recharge_order_id IS '原充值单ID';
+COMMENT ON COLUMN salon_recharge_refund.batch_id IS '原充值批次ID';
+COMMENT ON COLUMN salon_recharge_refund.member_id IS '会员ID';
+COMMENT ON COLUMN salon_recharge_refund.store_id IS '充值门店ID';
+COMMENT ON COLUMN salon_recharge_refund.refund_no IS '商户退款单号（渠道幂等键）';
+COMMENT ON COLUMN salon_recharge_refund.refund_type IS '类型（REVERSAL撤销/RETURN_CARD退卡）';
+COMMENT ON COLUMN salon_recharge_refund.principal_amount IS '应退顾客本金（不扣平台手续费）';
+COMMENT ON COLUMN salon_recharge_refund.gift_amount IS '撤回剩余赠送面额';
+COMMENT ON COLUMN salon_recharge_refund.frozen_amount IS '撤回冻结赠送面额';
+COMMENT ON COLUMN salon_recharge_refund.net_value_amount IS '撤回待核销净值（费用未知时为空）';
+COMMENT ON COLUMN salon_recharge_refund.pay_method IS '原充值支付方式';
+COMMENT ON COLUMN salon_recharge_refund.pay_record_id IS '原支付流水ID';
+COMMENT ON COLUMN salon_recharge_refund.channel IS '原路退款渠道';
+COMMENT ON COLUMN salon_recharge_refund.status IS '状态（REQUESTED/PROCESSING/SUCCESS/FAILED）';
+COMMENT ON COLUMN salon_recharge_refund.channel_refund_no IS '渠道退款单号';
+COMMENT ON COLUMN salon_recharge_refund.raw_payload IS '渠道原始结果';
+COMMENT ON COLUMN salon_recharge_refund.reason IS '原因及协议说明';
+COMMENT ON COLUMN salon_recharge_refund.evidence_reference IS '线下实际退款凭证';
+COMMENT ON COLUMN salon_recharge_refund.last_error IS '失败或待处理说明';
+COMMENT ON COLUMN salon_recharge_refund.success_time IS '成功时间';
+COMMENT ON COLUMN salon_recharge_refund.create_by IS '创建人ID';
+COMMENT ON COLUMN salon_recharge_refund.create_time IS '创建时间';
+COMMENT ON COLUMN salon_recharge_refund.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_recharge_refund.update_time IS '更新时间';
+COMMENT ON COLUMN salon_recharge_refund.deleted IS '逻辑删除标记';
+
+
+-- 已汇总：migrate-p7-commission.sql
+ALTER TABLE salon_recharge_order ADD COLUMN IF NOT EXISTS sales_staff_id int8;
+COMMENT ON COLUMN salon_recharge_order.sales_staff_id IS '充值销售归属员工ID，空表示待补归属';
+CREATE TABLE IF NOT EXISTS salon_commission_rule (
+ id int8 PRIMARY KEY, tenant_id int8 NOT NULL, name varchar(64) NOT NULL, store_id int8, source_type varchar(16) NOT NULL,
+ staff_id int8, item_id int8, mode varchar(16) NOT NULL, basis varchar(16) NOT NULL, rate numeric(12,6), fixed_amount numeric(12,2),
+ assistant_share numeric(12,6) NOT NULL, refund_clawback int4 NOT NULL DEFAULT 1, start_date date NOT NULL, end_date date,
+ status varchar(16) NOT NULL DEFAULT 'DRAFT', version_no int4 NOT NULL DEFAULT 1, rule_snapshot text,
+ create_by int8, create_time timestamp, update_by int8, update_time timestamp, deleted int4 NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE salon_commission_rule IS '员工提成不可变发布规则';
+COMMENT ON COLUMN salon_commission_rule.id IS '规则ID';
+COMMENT ON COLUMN salon_commission_rule.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_commission_rule.name IS '规则名称';
+COMMENT ON COLUMN salon_commission_rule.store_id IS '门店ID（NULL=租户默认）';
+COMMENT ON COLUMN salon_commission_rule.source_type IS '来源类型（SERVICE/GOODS/RECHARGE）';
+COMMENT ON COLUMN salon_commission_rule.staff_id IS '指定员工ID';
+COMMENT ON COLUMN salon_commission_rule.item_id IS '指定项目ID';
+COMMENT ON COLUMN salon_commission_rule.mode IS '计算模式（PERCENT/FIXED）';
+COMMENT ON COLUMN salon_commission_rule.basis IS '基数（LABOR/NET）';
+COMMENT ON COLUMN salon_commission_rule.rate IS '提成比例';
+COMMENT ON COLUMN salon_commission_rule.fixed_amount IS '每单位固定提成';
+COMMENT ON COLUMN salon_commission_rule.assistant_share IS '助理份额';
+COMMENT ON COLUMN salon_commission_rule.refund_clawback IS '退款是否冲回';
+COMMENT ON COLUMN salon_commission_rule.start_date IS '生效日期';
+COMMENT ON COLUMN salon_commission_rule.end_date IS '失效日期';
+COMMENT ON COLUMN salon_commission_rule.status IS '发布状态';
+COMMENT ON COLUMN salon_commission_rule.version_no IS '规则版本';
+COMMENT ON COLUMN salon_commission_rule.rule_snapshot IS '完整发布快照';
+COMMENT ON COLUMN salon_commission_rule.create_by IS '创建人';
+COMMENT ON COLUMN salon_commission_rule.create_time IS '创建时间';
+COMMENT ON COLUMN salon_commission_rule.update_by IS '更新人';
+COMMENT ON COLUMN salon_commission_rule.update_time IS '更新时间';
+COMMENT ON COLUMN salon_commission_rule.deleted IS '逻辑删除';
+CREATE TABLE IF NOT EXISTS salon_commission_settlement (
+ id int8 PRIMARY KEY, tenant_id int8 NOT NULL, store_id int8 NOT NULL, period varchar(7) NOT NULL, amount numeric(12,2) NOT NULL,
+ record_count int4 NOT NULL, snapshot text NOT NULL, status varchar(16) NOT NULL, reason varchar(255) NOT NULL,
+ create_by int8, create_time timestamp, update_by int8, update_time timestamp, deleted int4 NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE salon_commission_settlement IS '提成月结审计单';
+COMMENT ON COLUMN salon_commission_settlement.id IS '月结ID';
+COMMENT ON COLUMN salon_commission_settlement.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_commission_settlement.store_id IS '门店ID';
+COMMENT ON COLUMN salon_commission_settlement.period IS '结算月份';
+COMMENT ON COLUMN salon_commission_settlement.amount IS '结算金额';
+COMMENT ON COLUMN salon_commission_settlement.record_count IS '结算明细数量';
+COMMENT ON COLUMN salon_commission_settlement.snapshot IS '结算明细快照';
+COMMENT ON COLUMN salon_commission_settlement.status IS '结算与发放状态';
+COMMENT ON COLUMN salon_commission_settlement.reason IS '结算说明';
+COMMENT ON COLUMN salon_commission_settlement.create_by IS '结算人';
+COMMENT ON COLUMN salon_commission_settlement.create_time IS '结算时间';
+COMMENT ON COLUMN salon_commission_settlement.update_by IS '更新人';
+COMMENT ON COLUMN salon_commission_settlement.update_time IS '更新时间';
+COMMENT ON COLUMN salon_commission_settlement.deleted IS '逻辑删除';
+CREATE TABLE IF NOT EXISTS salon_commission_record (
+ id int8 PRIMARY KEY, tenant_id int8 NOT NULL, store_id int8 NOT NULL, staff_id int8, staff_name varchar(100), source_type varchar(16) NOT NULL,
+ source_id int8 NOT NULL, source_no varchar(64), source_item_id int8 NOT NULL DEFAULT 0, item_name varchar(100), staff_role varchar(16) NOT NULL,
+ face_amount numeric(12,2) NOT NULL DEFAULT 0, labor_basis numeric(12,2) NOT NULL DEFAULT 0, net_basis numeric(12,2), rule_id int8, rule_version int4,
+ rule_snapshot text, share numeric(12,6) NOT NULL, commission_amount numeric(12,2), business_date date NOT NULL, period varchar(7) NOT NULL,
+ status varchar(24) NOT NULL, direction varchar(16) NOT NULL, original_record_id int8 NOT NULL DEFAULT 0, refund_id int8 NOT NULL DEFAULT 0,
+ settlement_id int8, reason varchar(255), create_by int8, create_time timestamp, update_by int8, update_time timestamp, deleted int4 NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE salon_commission_record IS '员工提成应计/回冲/更正台账';
+COMMENT ON COLUMN salon_commission_record.id IS '提成台账ID';
+COMMENT ON COLUMN salon_commission_record.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_commission_record.store_id IS '门店ID';
+COMMENT ON COLUMN salon_commission_record.staff_id IS '归属员工ID';
+COMMENT ON COLUMN salon_commission_record.staff_name IS '员工名称快照';
+COMMENT ON COLUMN salon_commission_record.source_type IS '来源类型';
+COMMENT ON COLUMN salon_commission_record.source_id IS '原业务ID';
+COMMENT ON COLUMN salon_commission_record.source_no IS '原业务单号';
+COMMENT ON COLUMN salon_commission_record.source_item_id IS '原订单行ID';
+COMMENT ON COLUMN salon_commission_record.item_name IS '项目名称快照';
+COMMENT ON COLUMN salon_commission_record.staff_role IS '主员工/助理/销售角色';
+COMMENT ON COLUMN salon_commission_record.face_amount IS '分摊业绩面额';
+COMMENT ON COLUMN salon_commission_record.labor_basis IS '独立劳动计提基数';
+COMMENT ON COLUMN salon_commission_record.net_basis IS '经营净值，待确认时NULL';
+COMMENT ON COLUMN salon_commission_record.rule_id IS '规则ID';
+COMMENT ON COLUMN salon_commission_record.rule_version IS '规则版本';
+COMMENT ON COLUMN salon_commission_record.rule_snapshot IS '成交时规则快照';
+COMMENT ON COLUMN salon_commission_record.share IS '人员份额';
+COMMENT ON COLUMN salon_commission_record.commission_amount IS '应计金额，待确认时NULL';
+COMMENT ON COLUMN salon_commission_record.business_date IS '业务发生日期';
+COMMENT ON COLUMN salon_commission_record.period IS '结算归属月份';
+COMMENT ON COLUMN salon_commission_record.status IS '待办/确认/结算状态';
+COMMENT ON COLUMN salon_commission_record.direction IS '应计/退款/更正方向';
+COMMENT ON COLUMN salon_commission_record.original_record_id IS '关联原台账ID';
+COMMENT ON COLUMN salon_commission_record.refund_id IS '关联退款ID';
+COMMENT ON COLUMN salon_commission_record.settlement_id IS '关联月结ID';
+COMMENT ON COLUMN salon_commission_record.reason IS '回冲/调整原因';
+COMMENT ON COLUMN salon_commission_record.create_by IS '创建人';
+COMMENT ON COLUMN salon_commission_record.create_time IS '创建时间';
+COMMENT ON COLUMN salon_commission_record.update_by IS '更新人';
+COMMENT ON COLUMN salon_commission_record.update_time IS '更新时间';
+COMMENT ON COLUMN salon_commission_record.deleted IS '逻辑删除';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_commission_accrual ON salon_commission_record(tenant_id,source_type,source_id,source_item_id,staff_role) WHERE deleted=0 AND direction='ACCRUAL';
+DROP INDEX IF EXISTS uk_commission_refund;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_commission_refund ON salon_commission_record(tenant_id,original_record_id,refund_id,COALESCE(staff_id,0)) WHERE deleted=0 AND direction='REFUND';
+CREATE INDEX IF NOT EXISTS idx_commission_period ON salon_commission_record(tenant_id,store_id,period,staff_id) WHERE deleted=0;
+
+
+-- 已汇总：migrate-stored-value-recon.sql
+ALTER TABLE salon_pay_record ADD COLUMN IF NOT EXISTS recon_status varchar(16) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE salon_pay_record ADD COLUMN IF NOT EXISTS merchant_account_id varchar(128);
+ALTER TABLE salon_pay_record ADD COLUMN IF NOT EXISTS statement_batch_id bigint;
+ALTER TABLE salon_pay_record ADD COLUMN IF NOT EXISTS recon_time timestamp;
+ALTER TABLE salon_pay_record ADD COLUMN IF NOT EXISTS merchant_gross_amount numeric(12,2);
+ALTER TABLE salon_pay_record ADD COLUMN IF NOT EXISTS fee_status varchar(24) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE salon_pay_record ADD COLUMN IF NOT EXISTS fee_confirmed_at timestamp;
+ALTER TABLE salon_refund_payment ADD COLUMN IF NOT EXISTS returned_fee_amount numeric(12,2);
+ALTER TABLE salon_refund_payment ADD COLUMN IF NOT EXISTS fee_status varchar(16) NOT NULL DEFAULT 'PENDING';
+ALTER TABLE salon_refund_payment ADD COLUMN IF NOT EXISTS fee_source varchar(16);
+ALTER TABLE salon_refund_payment ADD COLUMN IF NOT EXISTS fee_confirmed_at timestamp;
+ALTER TABLE salon_refund_payment ADD COLUMN IF NOT EXISTS fee_evidence_reference varchar(500);
+ALTER TABLE salon_refund_payment ADD COLUMN IF NOT EXISTS channel_success_time timestamp;
+ALTER TABLE salon_refund_payment ALTER COLUMN fee_returned DROP DEFAULT;
+COMMENT ON COLUMN salon_pay_record.merchant_gross_amount IS '商家费前交易所得（与顾客实付分开）';
+COMMENT ON COLUMN salon_pay_record.fee_status IS '费用状态（PENDING/CONFIRMED/MANUAL_CONFIRMED/ADJUSTED）';
+COMMENT ON COLUMN salon_pay_record.fee_confirmed_at IS '最近费用确认时间';
+COMMENT ON COLUMN salon_refund_payment.returned_fee_amount IS '实际返还给商家的退款手续费金额，未知为NULL';
+COMMENT ON COLUMN salon_refund_payment.fee_status IS '退款手续费状态（PENDING/CONFIRMED/ADJUSTED）';
+COMMENT ON COLUMN salon_refund_payment.fee_source IS '退款手续费确认来源（callback/bill/manual）';
+COMMENT ON COLUMN salon_refund_payment.fee_confirmed_at IS '退款手续费最近确认时间';
+COMMENT ON COLUMN salon_refund_payment.fee_evidence_reference IS '退款手续费确认凭证引用';
+COMMENT ON COLUMN salon_refund_payment.channel_success_time IS '渠道退款首次确认成功时间，独立于本地整单权益确认';
+COMMENT ON COLUMN salon_refund_payment.fee_returned IS '手续费是否返还（0=否 1=是 NULL=未知）';
+COMMENT ON COLUMN salon_pay_record.recon_status IS '对账状态（PENDING/RECONCILED/EXCEPTION/ADJUSTED）';
+COMMENT ON COLUMN salon_pay_record.merchant_account_id IS '渠道商户号/平台商户账号';
+COMMENT ON COLUMN salon_pay_record.statement_batch_id IS '匹配的对账批次ID';
+COMMENT ON COLUMN salon_pay_record.recon_time IS '最近对账时间';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_pay_record_channel_trade ON salon_pay_record (tenant_id, channel, transaction_id)
+    WHERE deleted = 0 AND transaction_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_pay_record_recon ON salon_pay_record (tenant_id, channel, recon_status, paid_at)
+    WHERE deleted = 0;
+CREATE TABLE IF NOT EXISTS salon_recon_statement_batch (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    statement_no varchar(128) NOT NULL,
+    content_hash varchar(64) NOT NULL,
+    channel varchar(32) NOT NULL,
+    merchant_account_id varchar(128) NOT NULL,
+    statement_date date NOT NULL,
+    status varchar(16) NOT NULL DEFAULT 'PENDING',
+    source_file varchar(500),
+    total_count int NOT NULL DEFAULT 0,
+    total_amount numeric(12,2) NOT NULL DEFAULT 0,
+    matched_count int NOT NULL DEFAULT 0,
+    exception_count int NOT NULL DEFAULT 0,
+    platform_settle_amount numeric(12,2),
+    bank_settle_amount numeric(12,2),
+    error_message varchar(1000),
+    create_by bigint,
+    create_time timestamp,
+    update_by bigint,
+    update_time timestamp,
+    deleted int NOT NULL DEFAULT 0,
+    CONSTRAINT uk_recon_statement_batch UNIQUE (tenant_id, channel, merchant_account_id, statement_date, store_id)
+);
+COMMENT ON TABLE salon_recon_statement_batch IS '平台支付/结算对账批次';
+COMMENT ON COLUMN salon_recon_statement_batch.id IS '对账批次ID';
+COMMENT ON COLUMN salon_recon_statement_batch.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_recon_statement_batch.store_id IS '账单归属门店ID（跨店账单按门店分区导入）';
+COMMENT ON COLUMN salon_recon_statement_batch.statement_no IS '平台账单批次号';
+COMMENT ON COLUMN salon_recon_statement_batch.content_hash IS '规范化账单内容SHA256';
+COMMENT ON COLUMN salon_recon_statement_batch.channel IS '支付渠道';
+COMMENT ON COLUMN salon_recon_statement_batch.merchant_account_id IS '渠道商户号';
+COMMENT ON COLUMN salon_recon_statement_batch.statement_date IS '账单日期';
+COMMENT ON COLUMN salon_recon_statement_batch.status IS '批次状态（PENDING/IMPORTED/MATCHED/EXCEPTION）';
+COMMENT ON COLUMN salon_recon_statement_batch.source_file IS '原始账单存储引用';
+COMMENT ON COLUMN salon_recon_statement_batch.total_count IS '账单总笔数';
+COMMENT ON COLUMN salon_recon_statement_batch.total_amount IS '账单总金额';
+COMMENT ON COLUMN salon_recon_statement_batch.matched_count IS '已匹配笔数';
+COMMENT ON COLUMN salon_recon_statement_batch.exception_count IS '差异笔数';
+COMMENT ON COLUMN salon_recon_statement_batch.platform_settle_amount IS '平台结算到账金额';
+COMMENT ON COLUMN salon_recon_statement_batch.bank_settle_amount IS '银行到账金额';
+COMMENT ON COLUMN salon_recon_statement_batch.error_message IS '处理错误';
+COMMENT ON COLUMN salon_recon_statement_batch.create_by IS '创建人ID';
+COMMENT ON COLUMN salon_recon_statement_batch.create_time IS '创建时间';
+COMMENT ON COLUMN salon_recon_statement_batch.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_recon_statement_batch.update_time IS '更新时间';
+COMMENT ON COLUMN salon_recon_statement_batch.deleted IS '逻辑删除标记';
+CREATE TABLE IF NOT EXISTS salon_recon_statement_line (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    batch_id bigint NOT NULL,
+    channel varchar(32) NOT NULL,
+    merchant_account_id varchar(128) NOT NULL,
+    transaction_id varchar(128),
+    out_trade_no varchar(64),
+    trade_type varchar(24),
+    trade_status varchar(24),
+    amount numeric(12,2),
+    payer_amount numeric(12,2),
+    fee_amount numeric(12,2),
+    merchant_gross_amount numeric(12,2),
+    merchant_amount numeric(12,2),
+    settle_date date,
+    raw_line text,
+    match_status varchar(16) NOT NULL DEFAULT 'UNMATCHED',
+    pay_record_id bigint,
+    difference_reason varchar(500),
+    create_by bigint,
+    create_time timestamp,
+    update_by bigint,
+    update_time timestamp,
+    deleted int NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE salon_recon_statement_line IS '平台账单明细及本地支付流水匹配结果';
+COMMENT ON COLUMN salon_recon_statement_line.id IS '账单明细ID';
+COMMENT ON COLUMN salon_recon_statement_line.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_recon_statement_line.batch_id IS '对账批次ID';
+COMMENT ON COLUMN salon_recon_statement_line.channel IS '支付渠道';
+COMMENT ON COLUMN salon_recon_statement_line.merchant_account_id IS '渠道商户号';
+COMMENT ON COLUMN salon_recon_statement_line.transaction_id IS '渠道交易号';
+COMMENT ON COLUMN salon_recon_statement_line.out_trade_no IS '商户订单号';
+COMMENT ON COLUMN salon_recon_statement_line.trade_type IS '交易类型';
+COMMENT ON COLUMN salon_recon_statement_line.trade_status IS '渠道交易状态';
+COMMENT ON COLUMN salon_recon_statement_line.amount IS '账单订单金额';
+COMMENT ON COLUMN salon_recon_statement_line.payer_amount IS '账单用户实付';
+COMMENT ON COLUMN salon_recon_statement_line.fee_amount IS '账单手续费';
+COMMENT ON COLUMN salon_recon_statement_line.merchant_gross_amount IS '商家费前交易所得';
+COMMENT ON COLUMN salon_recon_statement_line.merchant_amount IS '账单商家实收';
+COMMENT ON COLUMN salon_recon_statement_line.settle_date IS '账单结算日期';
+COMMENT ON COLUMN salon_recon_statement_line.raw_line IS '原始账单行';
+COMMENT ON COLUMN salon_recon_statement_line.match_status IS '匹配状态（UNMATCHED/MATCHED/EXCEPTION）';
+COMMENT ON COLUMN salon_recon_statement_line.pay_record_id IS '匹配本地支付流水ID';
+COMMENT ON COLUMN salon_recon_statement_line.difference_reason IS '差异说明';
+COMMENT ON COLUMN salon_recon_statement_line.create_time IS '创建时间';
+COMMENT ON COLUMN salon_recon_statement_line.create_by IS '创建人ID';
+COMMENT ON COLUMN salon_recon_statement_line.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_recon_statement_line.update_time IS '更新时间';
+COMMENT ON COLUMN salon_recon_statement_line.deleted IS '逻辑删除标记';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_recon_line_trade ON salon_recon_statement_line
+    (tenant_id, batch_id, transaction_id) WHERE deleted = 0;
+CREATE TABLE IF NOT EXISTS salon_recon_adjustment (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    pay_record_id bigint,
+    refund_payment_id bigint,
+    batch_id bigint,
+    statement_line_id bigint,
+    source varchar(16),
+    evidence_reference varchar(500),
+    adjustment_type varchar(32) NOT NULL,
+    before_fee_amount numeric(12,2),
+    after_fee_amount numeric(12,2),
+    before_merchant_amount numeric(12,2),
+    after_merchant_amount numeric(12,2),
+    before_returned_fee_amount numeric(12,2),
+    after_returned_fee_amount numeric(12,2),
+    reason varchar(500) NOT NULL,
+    create_by bigint,
+    create_time timestamp,
+    update_by bigint,
+    update_time timestamp,
+    deleted int NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE salon_recon_adjustment IS '支付费用/净值回填及对账差异调整审计';
+COMMENT ON COLUMN salon_recon_adjustment.id IS '调整ID';
+COMMENT ON COLUMN salon_recon_adjustment.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_recon_adjustment.store_id IS '归属门店ID';
+COMMENT ON COLUMN salon_recon_adjustment.statement_line_id IS '关联账单明细ID';
+COMMENT ON COLUMN salon_recon_adjustment.source IS '确认来源（bill/manual）';
+COMMENT ON COLUMN salon_recon_adjustment.evidence_reference IS '原始凭证或私有对象存储引用';
+COMMENT ON COLUMN salon_recon_adjustment.pay_record_id IS '支付流水ID';
+COMMENT ON COLUMN salon_recon_adjustment.refund_payment_id IS '退款分摊明细ID';
+COMMENT ON COLUMN salon_recon_adjustment.batch_id IS '对账批次ID';
+COMMENT ON COLUMN salon_recon_adjustment.adjustment_type IS '调整类型（FEE/SETTLEMENT/MANUAL）';
+COMMENT ON COLUMN salon_recon_adjustment.before_fee_amount IS '调整前手续费';
+COMMENT ON COLUMN salon_recon_adjustment.after_fee_amount IS '调整后手续费';
+COMMENT ON COLUMN salon_recon_adjustment.before_merchant_amount IS '调整前商家实收';
+COMMENT ON COLUMN salon_recon_adjustment.after_merchant_amount IS '调整后商家实收';
+COMMENT ON COLUMN salon_recon_adjustment.before_returned_fee_amount IS '调整前退款手续费返还金额';
+COMMENT ON COLUMN salon_recon_adjustment.after_returned_fee_amount IS '调整后退款手续费返还金额';
+COMMENT ON COLUMN salon_recon_adjustment.reason IS '调整原因';
+COMMENT ON COLUMN salon_recon_adjustment.create_by IS '操作者ID';
+COMMENT ON COLUMN salon_recon_adjustment.create_time IS '操作时间';
+COMMENT ON COLUMN salon_recon_adjustment.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_recon_adjustment.update_time IS '更新时间';
+COMMENT ON COLUMN salon_recon_adjustment.deleted IS '逻辑删除标记';
+CREATE TABLE IF NOT EXISTS salon_pay_inbox (
+    id bigint PRIMARY KEY, tenant_id bigint NOT NULL, pay_record_id bigint NOT NULL,
+    channel varchar(32) NOT NULL, merchant_account_id varchar(128), transaction_id varchar(128) NOT NULL,
+    event_key varchar(64) NOT NULL, verify_status varchar(16) NOT NULL,
+    raw_payload text, confirmation_json text NOT NULL, status varchar(16) NOT NULL DEFAULT 'PENDING',
+    create_by bigint, create_time timestamp, update_by bigint, update_time timestamp, deleted int NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE salon_pay_inbox IS '验签后支付通知及主动查单持久化收件箱';
+COMMENT ON COLUMN salon_pay_inbox.id IS '收件箱ID';
+COMMENT ON COLUMN salon_pay_inbox.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_pay_inbox.pay_record_id IS '本地支付流水ID';
+COMMENT ON COLUMN salon_pay_inbox.channel IS '支付渠道';
+COMMENT ON COLUMN salon_pay_inbox.merchant_account_id IS '渠道商户号';
+COMMENT ON COLUMN salon_pay_inbox.transaction_id IS '渠道交易号';
+COMMENT ON COLUMN salon_pay_inbox.event_key IS '渠道交易幂等事件SHA256';
+COMMENT ON COLUMN salon_pay_inbox.verify_status IS '验签结果（VERIFIED）';
+COMMENT ON COLUMN salon_pay_inbox.raw_payload IS '原始回调或查单报文';
+COMMENT ON COLUMN salon_pay_inbox.confirmation_json IS '标准化确认参数JSON';
+COMMENT ON COLUMN salon_pay_inbox.status IS '处理状态（PENDING/DONE/FAILED）';
+COMMENT ON COLUMN salon_pay_inbox.create_by IS '创建人ID';
+COMMENT ON COLUMN salon_pay_inbox.create_time IS '创建时间';
+COMMENT ON COLUMN salon_pay_inbox.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_pay_inbox.update_time IS '更新时间';
+COMMENT ON COLUMN salon_pay_inbox.deleted IS '逻辑删除标记';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_pay_inbox_event ON salon_pay_inbox(tenant_id,event_key) WHERE deleted=0;
+CREATE TABLE IF NOT EXISTS salon_pay_task (
+    id bigint PRIMARY KEY, tenant_id bigint NOT NULL, inbox_id bigint NOT NULL, pay_record_id bigint NOT NULL,
+    task_type varchar(32) NOT NULL, status varchar(16) NOT NULL DEFAULT 'PENDING', retry_count int NOT NULL DEFAULT 0,
+    next_retry_time timestamp, last_error varchar(1000),
+    create_by bigint, create_time timestamp, update_by bigint, update_time timestamp, deleted int NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE salon_pay_task IS '支付确认持久化补偿任务';
+COMMENT ON COLUMN salon_pay_task.id IS '任务ID';
+COMMENT ON COLUMN salon_pay_task.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_pay_task.inbox_id IS '支付收件箱ID';
+COMMENT ON COLUMN salon_pay_task.pay_record_id IS '支付流水ID';
+COMMENT ON COLUMN salon_pay_task.task_type IS '任务类型（PAYMENT_CONFIRM）';
+COMMENT ON COLUMN salon_pay_task.status IS '任务状态（PENDING/DONE/FAILED）';
+COMMENT ON COLUMN salon_pay_task.retry_count IS '失败重试次数';
+COMMENT ON COLUMN salon_pay_task.next_retry_time IS '下次允许重试时间';
+COMMENT ON COLUMN salon_pay_task.last_error IS '最近失败摘要';
+COMMENT ON COLUMN salon_pay_task.create_by IS '创建人ID';
+COMMENT ON COLUMN salon_pay_task.create_time IS '创建时间';
+COMMENT ON COLUMN salon_pay_task.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_pay_task.update_time IS '更新时间';
+COMMENT ON COLUMN salon_pay_task.deleted IS '逻辑删除标记';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_pay_task_inbox ON salon_pay_task(tenant_id,inbox_id,task_type) WHERE deleted=0;
+CREATE INDEX IF NOT EXISTS idx_pay_task_retry ON salon_pay_task(tenant_id,status,next_retry_time) WHERE deleted=0;

@@ -120,7 +120,7 @@
 - 避免 `SELECT *`、循环内逐条 SQL；分页有 pageSize 上限。
 - 运行库 **PostgreSQL**；方言须注释。
 - 租户业务表继承 `BaseTenantEntity`；行级过滤 Mapper 加 `@DataPermission`。
-- DDL/种子：`sql/` 与/或 boot 的 `schema.sql` / `data.sql`。
+- **部署脚本汇总（强制）**：生产新库只执行 boot 的 `schema.sql → init_data.sql`，开发空库执行 `schema.sql → data.sql`。新增 DDL/ALTER/索引/约束/注释必须汇总 `schema.sql`；菜单/字典等 INSERT 种子必须汇总 `data.sql`，不能只写 `sql/migrate-*.sql`。开发专用数据放在 `-- @development-begin` / `-- @development-end` 内；运行 `python scripts/sync_init_data.py` 生成并提交 `init_data.sql`，用 `--check` 校验。正式租户的默认角色、管理员和可选门店/模板数据由租户开通代码生成。默认授权维护 `PresetRoleMenus`，不用固定菜单ID。
 - **建表/字段必须写注释**：PG 用 `COMMENT ON TABLE` / `COMMENT ON COLUMN`（不支持 `CREATE TABLE` 内联注释）；新表与新字段无 comment 视为不合规。`schema.sql` 建表即带注释，存量库用 `sql/migrate-*.sql` 补。
 
 ### 6. 并发与性能（摘要）
@@ -197,7 +197,7 @@ mvn clean package -DskipTests
 java -jar hair-salon-boot/target/hair-salon-boot-1.0.0-SNAPSHOT.jar
 ```
 
-默认账号：`admin` / `admin123`。
+系统管理员账号：`admin`，初始强密码以部署约定为准（种子仅存 BCrypt 哈希）；其他新用户初始密码默认为 `default_password`，首次登录须改密。
 
 ---
 

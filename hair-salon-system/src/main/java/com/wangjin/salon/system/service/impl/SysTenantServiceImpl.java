@@ -16,6 +16,7 @@ import com.wangjin.common.enums.StatusEnum;
 import com.wangjin.common.web.model.Option;
 import com.wangjin.salon.system.config.SalonProperties;
 import com.wangjin.salon.system.constant.RoleCodes;
+import com.wangjin.salon.system.constant.PresetRoleMenus;
 import com.wangjin.salon.system.converter.TenantConverter;
 import com.wangjin.salon.system.mapper.SysMenuMapper;
 import com.wangjin.salon.system.mapper.SysTenantMapper;
@@ -90,18 +91,6 @@ public class SysTenantServiceImpl extends ServiceImpl<SysTenantMapper, SysTenant
         this.dictService = dictService;
     }
 
-    /** 店长默认可挂菜单 id（与 data.sql 种子一致；菜单全局共享） */
-    private static final List<Long> STORE_MANAGER_MENU_IDS = List.of(
-            1L, 2L, 21L, 22L, 23L, 24L, 25L, 26L, 27L,
-            5L, 51L, 52L, 53L, 54L,
-            8L, 9L, 91L, 92L, 93L, 94L,
-            19L, 201L, 202L,
-            210L, 211L, 212L, 213L, 214L, 215L, 216L, 230L, 231L, 232L, 233L, 234L,
-            240L, 251L, 252L, 253L,
-            10L, 101L, 102L, 103L, 104L, 105L, 217L
-    );
-    private static final List<Long> STORE_STAFF_MENU_IDS = List.of(8L, 10L, 101L, 102L, 103L, 104L);
-
     @Override
     public Page<TenantPageVO> getTenantPage(TenantPageQuery query) {
         Page<SysTenant> page = this.page(
@@ -172,14 +161,10 @@ public class SysTenantServiceImpl extends ServiceImpl<SysTenantMapper, SysTenant
         SysRole manager = savePresetRole("店长", RoleCodes.STORE_MANAGER.getCode(), 2, DataScopeEnum.ALL.getValue(), tenantId);
         SysRole staff = savePresetRole("店员", RoleCodes.STORE_STAFF.getCode(), 3, DataScopeEnum.SELF.getValue(), tenantId);
 
-        // 租户管理员菜单：除「租户管理 system:tenant:*」外的全部（租户内管理 + 业务）
-        List<Long> tenantAdminMenuIds = menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
-                        .select(SysMenu::getId)
-                        .and(w -> w.isNull(SysMenu::getPerm).or().notLike(SysMenu::getPerm, "system:tenant:")))
-                .stream().map(SysMenu::getId).toList();
-        roleMenuService.updateRoleMenus(tenantAdmin.getId(), 1, tenantAdminMenuIds);
-        roleMenuService.updateRoleMenus(manager.getId(), 1, STORE_MANAGER_MENU_IDS);
-        roleMenuService.updateRoleMenus(staff.getId(), 1, STORE_STAFF_MENU_IDS);
+        List<SysMenu> menus = menuMapper.selectList(new LambdaQueryWrapper<SysMenu>());
+        roleMenuService.updateRoleMenus(tenantAdmin.getId(), 1, PresetRoleMenus.resolve(RoleCodes.TENANT_ADMIN, menus));
+        roleMenuService.updateRoleMenus(manager.getId(), 1, PresetRoleMenus.resolve(RoleCodes.STORE_MANAGER, menus));
+        roleMenuService.updateRoleMenus(staff.getId(), 1, PresetRoleMenus.resolve(RoleCodes.STORE_STAFF, menus));
 
         long exists = userService.count(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getUsername, adminUsername)

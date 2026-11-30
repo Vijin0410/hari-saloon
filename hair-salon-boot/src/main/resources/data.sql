@@ -1,39 +1,28 @@
--- 默认租户 1 种子数据
--- 权限模型：目录/菜单(type=1/2) 不挂 perm，只存路由信息；按钮(type=4) 挂 :list/:view/:add/:edit/:delete/:status/:password/:assign
--- 业务接口每个一个 perm 不重复；公用 options/me/routes 走 isAuthenticated，不在此挂 perm
+-- 开发汇总种子：包含系统数据、模板及开发租户示例；生产请执行 init_data.sql。
+-- 系统种子与代码同步；会员等级/标签属于开通模板，正式门店及账号由租户开通服务生成。
+-- 初始化只插入不存在的数据，重复执行不覆盖已修改的密码和自定义配置。
+BEGIN;
 
 INSERT INTO sys_tenant (id, name, code, status, contact, phone, remark, create_by, create_time, update_by, update_time, deleted)
-SELECT 1, '默认门店', 'default', 1, '管理员', '15061952394', '系统默认租户', 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+SELECT 1, '系统管理租户', 'default', 1, '管理员', NULL, '系统默认租户', 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_tenant WHERE id = 1);
 
 INSERT INTO sys_dept (id, name, parent_id, tree_path, sort, status, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 100, '总店', 0, '0', 1, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+SELECT 100, '系统管理部门', 0, '0', 1, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dept WHERE id = 100);
 
--- 系统管理员(ROOT)：仅默认租户，data_scope=1（全部），跨租户查看所有数据；挂全部菜单
 INSERT INTO sys_role (id, name, code, sort, status, data_scope, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 1, '系统管理员', 'ROOT', 1, 1, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_role WHERE code = 'ROOT' AND tenant_id = 1);
 
--- 预置角色：店长 data_scope=1（全部，部门维度不过滤；门店维度按 salon_store_user 限本门店）/ 店员 data_scope=4（仅本人）
-INSERT INTO sys_role (id, name, code, sort, status, data_scope, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 2, '店长', 'STORE_MANAGER', 2, 1, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM sys_role WHERE code = 'STORE_MANAGER' AND tenant_id = 1);
-
-INSERT INTO sys_role (id, name, code, sort, status, data_scope, order_staff_type, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 3, '店员', 'STORE_STAFF', 3, 1, 4, 'STAFF', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM sys_role WHERE code = 'STORE_STAFF' AND tenant_id = 1);
-
 INSERT INTO sys_user (id, username, password, nickname, phone, status, dept_id, gender, last_password_change_time, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 1, 'admin', '{noop}admin123', '管理员', '15061952394', 1, 100, 1, CURRENT_TIMESTAMP, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+SELECT 1, 'admin', '$2a$10$LugqYZNmrjuNqX48WhTAButch.k4.lV4TaFPUC4bycXyuT8LNRX3m', '管理员', NULL, 1, 100, 1, NULL, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_user WHERE username = 'admin' AND tenant_id = 1);
 
 INSERT INTO sys_user_role (user_id, role_id)
 SELECT 1, 1
 WHERE NOT EXISTS (SELECT 1 FROM sys_user_role WHERE user_id = 1 AND role_id = 1);
 
--- ===== 目录/菜单（type=1/2）：perm 留空，运行时 listRoutes 从子按钮 :list 推导 =====
--- 根目录拆分：会员信息(17) / 服务商品管理(18) / 门店管理(8) / 系统管理(1)；详见 sql/migrate-menu-restructure.sql
 INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, v.parent_id, v.name, v.type, v.path, v.component, v.redirect, v.tree_path, v.meta, NULL, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -52,7 +41,6 @@ FROM (VALUES
 ) AS v(id, parent_id, name, type, path, component, redirect, tree_path, meta)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
 
--- ===== 按钮（type=4）：每个接口一个权限标识，命名与路径/方法匹配 =====
 INSERT INTO sys_menu (id, parent_id, name, type, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, v.parent_id, v.name, 4, v.tree_path, v.meta, v.perm, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -112,58 +100,30 @@ FROM (VALUES
 ) AS v(id, parent_id, name, tree_path, meta, perm)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
 
--- ROOT 挂全部菜单
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 1, m.id, 1 FROM sys_menu m
-WHERE NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 1 AND rm.menu_id = m.id AND rm.type = 1);
-
--- 店长：用户全按钮 + 部门(查/增/改) + 门店(查/改) + 会员(查/增/改/删)，无租户/菜单/角色/字典管理
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 2, m.id, 1 FROM sys_menu m
-WHERE m.id IN (1, 2, 21, 22, 23, 24, 25, 26, 27,
-               5, 51, 52, 53, 54,
-               17, 10, 101, 102, 103, 104, 105,
-               8, 9, 91, 92, 94)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 2 AND rm.menu_id = m.id AND rm.type = 1);
-
--- 店员：会员查看/新增/编辑
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 3, m.id, 1 FROM sys_menu m
-WHERE m.id IN (17, 10, 101, 102, 103, 104)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 3 AND rm.menu_id = m.id AND rm.type = 1);
-
--- 默认总店营业档案
-INSERT INTO salon_store (id, name, code, phone, address, business_hours, open_time, close_time, status, sort, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 1000, '总店', 'HQ', '15061952394', NULL, '09:00-21:00', '09:00', '21:00', 1, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM salon_store WHERE id = 1000);
-
-INSERT INTO salon_store_user (id, store_id, user_id, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 1000, 1000, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM salon_store_user WHERE store_id = 1000 AND user_id = 1 AND tenant_id = 1 AND deleted = 0);
-
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 1, '性别', 'gender', 1, '用户性别', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'gender' AND tenant_id = 1);
+
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 2, '通用状态', 'status', 1, '启用/禁用', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'status' AND tenant_id = 1);
 
-INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_cle
+INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT 11, 'gender', '男', '1', 1, 1, 1, NULL, 1
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict WHERE type_code = 'gender' AND value = '1' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT 12, 'gender', '女', '2', 2, 1, 0, NULL, 1
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict WHERE type_code = 'gender' AND value = '2' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT 21, 'status', '启用', '1', 1, 1, 1, NULL, 1
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict WHERE type_code = 'status' AND value = '1' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT 22, 'status', '禁用', '0', 2, 1, 0, NULL, 1
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict WHERE type_code = 'status' AND value = '0' AND tenant_id = 1);
 
--- ===== P1 会员资产闭环种子（默认租户 1）=====
-
--- 会员等级
 INSERT INTO salon_member_level
     (id, tenant_id, name, level_no, card_template, level_type, service_discount,
      goods_discount, point_rate, recharge_gift_rate, upgrade_threshold,
@@ -184,7 +144,6 @@ WHERE NOT EXISTS (
        OR (l.tenant_id = 1 AND l.deleted = 0 AND (l.name = v.name OR l.level_no = v.level_no))
 );
 
--- 会员标签
 INSERT INTO salon_member_tag (id, tenant_id, name, color, sort, status, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, 1, v.name, v.color, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -197,10 +156,10 @@ FROM (VALUES
 ) AS v(id, name, color, sort)
 WHERE NOT EXISTS (SELECT 1 FROM salon_member_tag t WHERE t.id = v.id);
 
--- 字典：member_source 会员来源
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 3, '会员来源', 'member_source', 1, '会员来源渠道', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'member_source' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT v.id, 'member_source', v.name, v.value, v.sort, 1, v.defaulted, NULL, 1
 FROM (VALUES
@@ -212,10 +171,10 @@ FROM (VALUES
 ) AS v(id, name, value, sort, defaulted)
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'member_source' AND d.value = v.value AND d.tenant_id = 1);
 
--- 字典：member_balance_type 余额桶
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 4, '余额桶类型', 'member_balance_type', 1, '会员余额分桶', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'member_balance_type' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT v.id, 'member_balance_type', v.name, v.value, v.sort, 1, 0, NULL, 1
 FROM (VALUES
@@ -225,10 +184,10 @@ FROM (VALUES
 ) AS v(id, name, value, sort)
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'member_balance_type' AND d.value = v.value AND d.tenant_id = 1);
 
--- 字典：balance_change_type 余额变动类型
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 5, '余额变动类型', 'balance_change_type', 1, '会员余额流水业务类型', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'balance_change_type' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT v.id, 'balance_change_type', v.name, v.value, v.sort, 1, 0, NULL, 1
 FROM (VALUES
@@ -244,10 +203,10 @@ FROM (VALUES
 ) AS v(id, name, value, sort)
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'balance_change_type' AND d.value = v.value AND d.tenant_id = 1);
 
--- 字典：point_change_type 积分变动类型
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 6, '积分变动类型', 'point_change_type', 1, '会员积分流水类型', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'point_change_type' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT v.id, 'point_change_type', v.name, v.value, v.sort, 1, 0, NULL, 1
 FROM (VALUES
@@ -263,7 +222,6 @@ FROM (VALUES
 ) AS v(id, name, value, sort)
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'point_change_type' AND d.value = v.value AND d.tenant_id = 1);
 
--- 菜单：会员等级配置 / 会员标签管理（type=1，挂业务配置目录 19 下）
 INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, v.parent_id, v.name, v.type, v.path, v.component, NULL, v.tree_path, v.meta, NULL, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -272,7 +230,6 @@ FROM (VALUES
 ) AS v(id, parent_id, name, type, path, component, tree_path, meta)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
 
--- 按钮（type=4）
 INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, v.parent_id, v.name, 4, NULL, NULL, NULL, v.tree_path, v.meta, v.perm, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -294,76 +251,6 @@ FROM (VALUES
 ) AS v(id, parent_id, name, tree_path, meta, perm)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
 
--- 店长(role 2)：等级全 + 标签全 + 余额/积分调整 + 流水查看 + 打标签
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 2, m.id, 1 FROM sys_menu m
-WHERE m.id IN (19, 11, 111, 112, 113, 114, 115,
-               12, 121, 122, 123, 124, 125,
-               106, 107, 108, 109, 110)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 2 AND rm.menu_id = m.id AND rm.type = 1);
-
--- 店员(role 3)：打标签 + 余额/积分流水查看（不含余额/积分调整）
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 3, m.id, 1 FROM sys_menu m
-WHERE m.id IN (17, 110, 107, 109)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 3 AND rm.menu_id = m.id AND rm.type = 1);
-
--- ===== 租户 2084880957290426370 P1 通用数据（等级/标签/字典）=====
--- 与默认租户 1 保持一致；id 段避开租户1（等级 1001-1004 / 标签 2001-2006 / 字典类型 1-6 / 字典项 11-68）。
--- 字典为「通用（默认租户1）+ 租户覆盖」模式（wj-framework DictAspect 合并翻译），租户副本 id = 租户1 id + 1000；
--- 约定：后续每次新增字典种子（type + 项），必须同步加一份本租户（2084880957290426370）的副本。
-
--- 会员等级
-INSERT INTO salon_member_level
-    (id, tenant_id, name, level_no, card_template, level_type, service_discount,
-     goods_discount, point_rate, recharge_gift_rate, upgrade_threshold,
-     sort, status, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, 2084880957290426370, v.name, v.level_no, v.card_template, v.level_type,
-       v.service_discount, v.goods_discount, v.point_rate, 0.00, v.upgrade_threshold,
-       v.level_no, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (1005::int8, '普通会员', 0, 'lilac', 'REGULAR', 1.00, 1.00, 1.00, NULL::numeric),
-  (1006::int8, '银卡会员', 1, 'silver', 'REGULAR', 0.98, 1.00, 1.00, 1000::numeric),
-  (1007::int8, '金卡会员', 2, 'gold', 'REGULAR', 0.95, 0.99, 1.10, 3000::numeric),
-  (1008::int8, '钻石会员', 3, 'plum', 'REGULAR', 0.93, 0.98, 1.20, 8000::numeric),
-  (1011::int8, '尊享会员', 4, 'black-gold', 'REGULAR', 0.90, 0.97, 1.30, 15000::numeric),
-  (1012::int8, '新客体验会员', 100, 'lilac', 'ACTIVITY', 0.98, 1.00, 1.00, NULL::numeric)
-) AS v(id, name, level_no, card_template, level_type, service_discount, goods_discount, point_rate, upgrade_threshold)
-WHERE NOT EXISTS (
-    SELECT 1 FROM salon_member_level l WHERE l.id = v.id
-       OR (l.tenant_id = 2084880957290426370 AND l.deleted = 0 AND (l.name = v.name OR l.level_no = v.level_no))
-);
-
--- 会员标签
-INSERT INTO salon_member_tag (id, tenant_id, name, color, sort, status, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, 2084880957290426370, v.name, v.color, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (2007::int8, '高价值客户', 'red',    1),
-  (2008::int8, '烫染客户',   'purple', 2),
-  (2009::int8, '流失风险',   'gray',   3),
-  (2010::int8, '新会员',     'blue',   4),
-  (2011::int8, '老客户',     'green',  5),
-  (2012::int8, '生日客户',   'pink',   6)
-) AS v(id, name, color, sort)
-WHERE NOT EXISTS (SELECT 1 FROM salon_member_tag t WHERE t.id = v.id);
-
--- 字典类型副本（通用 + 租户覆盖；从租户 1 全量复制，id + 1000）
-INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT d.id + 1000, d.name, d.code, d.status, d.remark, d.group_code, 2084880957290426370, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM sys_dict_type d
-WHERE d.tenant_id = 1 AND d.deleted = 0
-  AND NOT EXISTS (SELECT 1 FROM sys_dict_type t WHERE t.code = d.code AND t.tenant_id = 2084880957290426370);
-
--- 字典项副本（同 value 与租户 1 一致，租户可在自己副本上调整名称/排序）
-INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
-SELECT d.id + 1000, d.type_code, d.name, d.value, d.sort, d.status, d.defaulted, d.remark, 2084880957290426370
-FROM sys_dict d
-WHERE d.tenant_id = 1
-  AND NOT EXISTS (SELECT 1 FROM sys_dict t WHERE t.type_code = d.type_code AND t.value = d.value AND t.tenant_id = 2084880957290426370);
-
--- ===== P2 服务项目与商品主数据 =====
-
--- 菜单：服务商品管理目录 18（服务项目/商品）+ 业务配置目录下移入服务分类/商品分类（type=1）
 INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 18, 0, 'serviceGoods', 2, '/service-goods', 'Layout', '/service-goods/service', '0', '{"title":"服务商品管理","icon":"shop","rank":20,"showLink":true}', NULL, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = 18);
@@ -378,7 +265,6 @@ FROM (VALUES
 ) AS v(id, parent_id, name, type, path, component, tree_path, meta)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
 
--- 按钮（type=4）
 INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, v.parent_id, v.name, 4, NULL, NULL, NULL, v.tree_path, v.meta, v.perm, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -405,94 +291,10 @@ FROM (VALUES
 ) AS v(id, parent_id, name, tree_path, meta, perm)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
 
--- 店长(role 2)：P2 全部
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 2, m.id, 1 FROM sys_menu m
-WHERE m.id IN (18, 14, 141, 142, 143, 144, 145,
-               16, 161, 162, 163, 164, 165,
-               19, 13, 131, 132, 133, 134, 135,
-               15, 151, 152, 153, 154, 155)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 2 AND rm.menu_id = m.id AND rm.type = 1);
-
--- 店员(role 3)：仅查看（开单选服务/商品；分类在业务配置下亦仅查看）
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 3, m.id, 1 FROM sys_menu m
-WHERE m.id IN (18, 14, 141, 142, 16, 161, 162, 19, 13, 131, 132, 15, 151, 152)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 3 AND rm.menu_id = m.id AND rm.type = 1);
-
--- 默认服务分类（租户1）
-INSERT INTO salon_service_category (id, tenant_id, name, sort, status, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, 1, v.name, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (3001::int8, '剪发', 1),
-  (3002::int8, '烫发', 2),
-  (3003::int8, '染发', 3),
-  (3004::int8, '护理', 4),
-  (3005::int8, '洗护', 5),
-  (3006::int8, '造型', 6)
-) AS v(id, name, sort)
-WHERE NOT EXISTS (SELECT 1 FROM salon_service_category c WHERE c.id = v.id);
-
--- 默认商品分类（租户1）
-INSERT INTO salon_goods_category (id, tenant_id, name, sort, status, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, 1, v.name, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (4001::int8, '洗护用品', 1),
-  (4002::int8, '造型用品', 2),
-  (4003::int8, '染护产品', 3),
-  (4004::int8, '日用周边', 4)
-) AS v(id, name, sort)
-WHERE NOT EXISTS (SELECT 1 FROM salon_goods_category c WHERE c.id = v.id);
-
--- 示例服务项目（租户1）
-INSERT INTO salon_service (id, tenant_id, name, category_id, standard_price, member_price, duration, discountable, commissionable, sort, status, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, 1, v.name, v.category_id, v.standard_price, v.member_price, v.duration, 1, 1, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (5001::int8, '男士洗剪吹', 3001::int8, 45.00, 40.00, 40, 1),
-  (5002::int8, '女士洗剪吹', 3001::int8, 68.00, 60.00, 50, 2),
-  (5003::int8, '冷烫',       3002::int8, 188.00, 168.00, 120, 3)
-) AS v(id, name, category_id, standard_price, member_price, duration, sort)
-WHERE NOT EXISTS (SELECT 1 FROM salon_service s WHERE s.id = v.id);
-
--- 示例商品（租户1）
-INSERT INTO salon_goods (id, tenant_id, name, category_id, barcode, sale_price, cost_price, stock_quantity, discountable, commissionable, sort, status, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, 1, v.name, v.category_id, v.barcode, v.sale_price, v.cost_price, v.stock_quantity, 1, 1, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (6001::int8, '丝蓓绮洗发水 500ml', 4001::int8, '6901234567890', 58.00, 32.00, 50, 1),
-  (6002::int8, '发蜡 100g',           4002::int8, '6901234567891', 38.00, 18.00, 80, 2)
-) AS v(id, name, category_id, barcode, sale_price, cost_price, stock_quantity, sort)
-WHERE NOT EXISTS (SELECT 1 FROM salon_goods g WHERE g.id = v.id);
-
--- 租户2 默认服务分类（与租户1一致，id 段 3007-3012）
-INSERT INTO salon_service_category (id, tenant_id, name, sort, status, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, 2084880957290426370, v.name, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (3007::int8, '剪发', 1),
-  (3008::int8, '烫发', 2),
-  (3009::int8, '染发', 3),
-  (3010::int8, '护理', 4),
-  (3011::int8, '洗护', 5),
-  (3012::int8, '造型', 6)
-) AS v(id, name, sort)
-WHERE NOT EXISTS (SELECT 1 FROM salon_service_category c WHERE c.id = v.id);
-
--- 租户2 默认商品分类（id 段 4005-4008）
-INSERT INTO salon_goods_category (id, tenant_id, name, sort, status, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, 2084880957290426370, v.name, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (4005::int8, '洗护用品', 1),
-  (4006::int8, '造型用品', 2),
-  (4007::int8, '染护产品', 3),
-  (4008::int8, '日用周边', 4)
-) AS v(id, name, sort)
-WHERE NOT EXISTS (SELECT 1 FROM salon_goods_category c WHERE c.id = v.id);
-
--- ===== P4 会员充值 / P5 收银开单 =====
-
--- 字典：pay_method 支付方式（契约型：充值仅可用 1/2/3/4/8；订单支付 1-5/7/8；6 赠送余额预留 P6/P7 细分）
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 7, '支付方式', 'pay_method', 1, '收银/充值支付方式', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'pay_method' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT v.id, 'pay_method', v.name, v.value, v.sort, 1, 0, NULL, 1
 FROM (VALUES
@@ -507,10 +309,10 @@ FROM (VALUES
 ) AS v(id, name, value, sort)
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'pay_method' AND d.value = v.value AND d.tenant_id = 1);
 
--- 字典：order_status 订单状态（契约型，value 不得偏离通用）
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT 8, '订单状态', 'order_status', 1, '收银订单状态', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'order_status' AND tenant_id = 1);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT v.id, 'order_status', v.name, v.value, v.sort, 1, 0, NULL, 1
 FROM (VALUES
@@ -522,19 +324,6 @@ FROM (VALUES
 ) AS v(id, name, value, sort)
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'order_status' AND d.value = v.value AND d.tenant_id = 1);
 
--- 字典租户副本（2084880957290426370，id = 租户1 + 1000）
-INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT d.id + 1000, d.name, d.code, d.status, d.remark, d.group_code, 2084880957290426370, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM sys_dict_type d
-WHERE d.tenant_id = 1 AND d.deleted = 0 AND d.code IN ('pay_method', 'order_status')
-  AND NOT EXISTS (SELECT 1 FROM sys_dict_type t WHERE t.code = d.code AND t.tenant_id = 2084880957290426370);
-INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
-SELECT d.id + 1000, d.type_code, d.name, d.value, d.sort, d.status, d.defaulted, d.remark, 2084880957290426370
-FROM sys_dict d
-WHERE d.tenant_id = 1 AND d.deleted = 0 AND d.type_code IN ('pay_method', 'order_status')
-  AND NOT EXISTS (SELECT 1 FROM sys_dict t WHERE t.type_code = d.type_code AND t.value = d.value AND t.tenant_id = 2084880957290426370);
-
--- 菜单：收银中心目录 20 + 收银开单 166（收银台与订单记录同页两视图）；充值记录 168（挂会员信息 17）；充值活动 169（挂业务配置 19）
 INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, v.parent_id, v.name, v.type, v.path, v.component, NULL, v.tree_path, v.meta, NULL, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -545,7 +334,6 @@ FROM (VALUES
 ) AS v(id, parent_id, name, type, path, component, tree_path, meta)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
 
--- 按钮（type=4）：订单 biz:order:*（挂 166，list 推导收银开单入口）/ 充值记录 biz:recharge:* / 充值活动 biz:rechargeActivity:*
 INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, v.parent_id, v.name, 4, NULL, NULL, NULL, v.tree_path, v.meta, v.perm, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -566,32 +354,278 @@ FROM (VALUES
 ) AS v(id, parent_id, name, tree_path, meta, perm)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
 
--- 店长(role 2)：收银全按钮 + 充值记录全按钮 + 充值活动全按钮
--- 更正人员需独立权限，默认授予管理员与店长。
 INSERT INTO sys_menu (id,parent_id,name,type,tree_path,meta,perm,tenant_id,create_by,create_time,update_by,update_time,deleted)
 SELECT 217,166,'orderStaffEdit',4,'0,20,166','{"title":"更正订单人员"}','biz:order:staff-edit',1,0,CURRENT_TIMESTAMP,0,CURRENT_TIMESTAMP,0
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE perm='biz:order:staff-edit' AND deleted=0);
-INSERT INTO sys_role_menu (role_id,menu_id,type)
-SELECT r.id,m.id,1 FROM sys_role r CROSS JOIN sys_menu m
-WHERE r.code IN ('ROOT','TENANT_ADMIN','STORE_MANAGER') AND r.deleted=0
-  AND m.perm='biz:order:staff-edit' AND m.deleted=0
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id=r.id AND rm.menu_id=m.id AND rm.type=1);
 
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 2, m.id, 1 FROM sys_menu m
-WHERE m.id IN (20, 166, 181, 182, 183, 184, 185, 200,
-               17, 168, 186, 187, 188,
-               19, 169, 189, 190, 191, 192, 193)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 2 AND rm.menu_id = m.id AND rm.type = 1);
+INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT 9, '支付渠道', 'pay_channel', 1, '租户支付配置渠道', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'pay_channel' AND tenant_id = 1);
 
--- 店员(role 3)：收银（无取消）+ 充值记录查看（无发起充值，充值涉资金由店长操作）
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 3, m.id, 1 FROM sys_menu m
-WHERE m.id IN (20, 166, 181, 182, 183, 184,
-               168, 186, 187)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 3 AND rm.menu_id = m.id AND rm.type = 1);
+INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
+SELECT v.id, 'pay_channel', v.name, v.value, v.sort, 1, 0, NULL, 1
+FROM (VALUES
+  (131::int8, '微信支付', 'wxpay',       1),
+  (132::int8, '支付宝',   'alipay',      2),
+  (133::int8, '收钱吧',   'shouqianba',  3),
+  (134::int8, '扫呗',     'saibe',       4),
+  (135::int8, '富掌柜',   'fuzhangui',   5),
+  (136::int8, '手动录入', 'manual',      6)
+) AS v(id, name, value, sort)
+WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'pay_channel' AND d.value = v.value AND d.tenant_id = 1);
 
--- 示例充值活动（租户1 id 7001-7002；租户2 id 7003-7004）
+INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT 10, '支付结算模式', 'pay_settle_type', 1, '租户支付结算模式', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'pay_settle_type' AND tenant_id = 1);
+
+INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
+SELECT v.id, 'pay_settle_type', v.name, v.value, v.sort, 1, 0, NULL, 1
+FROM (VALUES
+  (141::int8, '商户直连',   'self_merchant',  1),
+  (142::int8, '聚合拉单',   'aggregate_pull', 2),
+  (143::int8, '手动录入',   'manual',         3)
+) AS v(id, name, value, sort)
+WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'pay_settle_type' AND d.value = v.value AND d.tenant_id = 1);
+
+INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT 11, '支付配置状态', 'pay_config_status', 1, '租户支付配置验证状态', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'pay_config_status' AND tenant_id = 1);
+
+INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
+SELECT v.id, 'pay_config_status', v.name, v.value, v.sort, 1, 0, NULL, 1
+FROM (VALUES
+  (151::int8, '待验证',   'pending', 1),
+  (152::int8, '验证通过', 'active',  2),
+  (153::int8, '验证失败', 'invalid', 3)
+) AS v(id, name, value, sort)
+WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'pay_config_status' AND d.value = v.value AND d.tenant_id = 1);
+
+INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, v.parent_id, v.name, v.type, v.path, v.component, NULL, v.tree_path, v.meta, NULL, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (170::int8, 19::int8, 'payConfig', 1, 'pay-config', 'biz/pay-config/index', '0,19', '{"title":"支付配置","icon":"credit-card","rank":6,"showLink":true}')
+) AS v(id, parent_id, name, type, path, component, tree_path, meta)
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
+
+INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, v.parent_id, v.name, 4, NULL, NULL, NULL, v.tree_path, v.meta, v.perm, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (194::int8, 170::int8, 'payConfigList',   '0,19,170', '{"title":"查看列表"}',   'biz:pay:config:list'),
+  (195::int8, 170::int8, 'payConfigView',   '0,19,170', '{"title":"查看详情"}',   'biz:pay:config:view'),
+  (196::int8, 170::int8, 'payConfigAdd',    '0,19,170', '{"title":"新增配置"}',   'biz:pay:config:add'),
+  (197::int8, 170::int8, 'payConfigEdit',   '0,19,170', '{"title":"编辑配置"}',   'biz:pay:config:edit'),
+  (198::int8, 170::int8, 'payConfigDelete', '0,19,170', '{"title":"删除配置"}',   'biz:pay:config:delete'),
+  (199::int8, 170::int8, 'payConfigVerify', '0,19,170', '{"title":"验参自检"}',   'biz:pay:config:verify')
+) AS v(id, parent_id, name, tree_path, meta, perm)
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
+
+INSERT INTO sys_menu (id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT v.id,v.parent_id,v.name,v.type,v.path,v.component,v.tree_path,v.meta,v.perm,1,0,CURRENT_TIMESTAMP,0
+FROM (VALUES
+ (201::int8,19::int8,'memberSettings',1,'member-settings','biz/member-settings/index','0,19','{"title":"会员设置","icon":"settings","rank":1,"showLink":true}',NULL),
+ (202::int8,201::int8,'memberSettingsList',4,NULL,NULL,'0,19,201','{"title":"查看会员设置"}','biz:memberSettings:list'),
+ (203::int8,201::int8,'memberSettingsEdit',4,NULL,NULL,'0,19,201','{"title":"修改会员设置"}','biz:memberSettings:edit')
+) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id);
+
+INSERT INTO sys_dict(id,type_code,name,value,sort,status,defaulted,tenant_id)
+SELECT v.id,'point_change_type',v.name,v.value,v.id::int4,1,0,1
+FROM (VALUES (70::int8,'退款奖励回收','10'),(71::int8,'奖励抵扣待追回','11')) v(id,name,value)
+WHERE NOT EXISTS(SELECT 1 FROM sys_dict d WHERE d.type_code='point_change_type' AND d.value=v.value AND d.tenant_id=1);
+
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT v.id,v.parent_id,v.name,v.type,v.path,v.component,v.tree_path,v.meta,v.perm,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
+ (210::int8,0::int8,'financeCenter',2,'/finance','Layout','0','{"title":"经营财务","icon":"wallet","rank":30,"showLink":true}',NULL),
+ (211::int8,210::int8,'finance',1,'daily','biz/finance/index','0,210','{"title":"财务日结","icon":"receipt","rank":1,"showLink":true}',NULL),
+ (212::int8,210::int8,'reports',1,'reports','biz/reports/index','0,210','{"title":"经营报表","icon":"clipboard-list","rank":2,"showLink":true}',NULL),
+ (213::int8,211::int8,'financeList',4,NULL,NULL,'0,210,211','{"title":"查看财务"}','biz:finance:list'),
+ (214::int8,211::int8,'financeSettle',4,NULL,NULL,'0,210,211','{"title":"确认日结"}','biz:finance:settle'),
+ (215::int8,211::int8,'financeExport',4,NULL,NULL,'0,210,211','{"title":"导出财务"}','biz:finance:export'),
+ (216::int8,212::int8,'reportList',4,NULL,NULL,'0,210,212','{"title":"查看经营报表"}','biz:report:list')
+) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
+WHERE NOT EXISTS(SELECT 1 FROM sys_menu m WHERE m.id=v.id);
+
+INSERT INTO sys_menu(id,parent_id,name,type,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT 240,168,'rechargeRefund',4,'0,17,168','{"title":"充值退卡与撤销"}','biz:recharge:refund',1,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id=240 OR perm='biz:recharge:refund');
+
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT v.id,v.parent_id,v.name,v.type,v.path,v.component,v.tree_path,v.meta,v.perm,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
+ (230::int8,210::int8,'commissions',1,'commissions','biz/commissions/index','0,210','{"title":"员工绩效","icon":"users","rank":4,"showLink":true}',NULL),
+ (231::int8,230::int8,'commissionList',4,NULL,NULL,'0,210,230','{"title":"查看绩效"}','biz:commission:list'),
+ (232::int8,230::int8,'commissionRule',4,NULL,NULL,'0,210,230','{"title":"配置绩效规则"}','biz:commission:rule'),
+ (233::int8,230::int8,'commissionConfirm',4,NULL,NULL,'0,210,230','{"title":"确认提成"}','biz:commission:confirm'),
+ (234::int8,230::int8,'commissionSettle',4,NULL,NULL,'0,210,230','{"title":"提成月结"}','biz:commission:settle')
+) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
+WHERE NOT EXISTS(SELECT 1 FROM sys_menu m WHERE m.id=v.id OR (v.perm IS NOT NULL AND m.perm=v.perm));
+
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT v.id,v.parent_id,v.name,v.type,v.path,v.component,v.tree_path,v.meta,v.perm,1,0,CURRENT_TIMESTAMP,0
+FROM (VALUES
+ (251::int8,211::int8,'reconcileView',4,NULL,NULL,'0,210,211','{"title":"查看支付对账"}','biz:pay:reconcile:view'),
+ (252::int8,211::int8,'reconcileImport',4,NULL,NULL,'0,210,211','{"title":"导入支付账单"}','biz:pay:reconcile:import'),
+ (253::int8,211::int8,'reconcileConfirm',4,NULL,NULL,'0,210,211','{"title":"确认支付费用"}','biz:pay:reconcile:confirm')
+) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id OR (v.perm IS NOT NULL AND m.perm=v.perm));
+
+-- @development-begin
+-- 保留开发租户ID，补齐主数据、三种角色及管理员；正式租户由开通服务创建。
+INSERT INTO sys_tenant(id,name,code,status,create_by,create_time,deleted)
+SELECT 2084880957290426370,'开发测试租户','demo',1,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS(SELECT 1 FROM sys_tenant WHERE id=2084880957290426370);
+INSERT INTO sys_role(id,name,code,sort,status,data_scope,order_staff_type,tenant_id,create_by,create_time,deleted)
+SELECT v.id,v.name,v.code,v.sort,1,v.data_scope,v.order_staff_type,2084880957290426370,0,CURRENT_TIMESTAMP,0
+FROM (VALUES (4::int8,'租户管理员','TENANT_ADMIN',1,1,'NONE'),
+             (5::int8,'店长','STORE_MANAGER',2,1,'NONE'),
+             (6::int8,'员工','STORE_STAFF',3,4,'STAFF')) v(id,name,code,sort,data_scope,order_staff_type)
+WHERE NOT EXISTS(SELECT 1 FROM sys_role r WHERE r.tenant_id=2084880957290426370 AND r.code=v.code);
+INSERT INTO sys_user(id,username,password,nickname,status,tenant_id,create_by,create_time,deleted)
+SELECT 2,'admin','$2a$10$.7xCqrZUsXDKA62/s91pXOKTX5tVEQlw1zFeFjpwHYHXkHAH.M87K','开发租户管理员',1,2084880957290426370,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS(SELECT 1 FROM sys_user WHERE tenant_id=2084880957290426370 AND username='admin');
+INSERT INTO sys_user_role(user_id,role_id)
+SELECT u.id,r.id FROM sys_user u JOIN sys_role r ON r.tenant_id=u.tenant_id
+WHERE u.tenant_id=2084880957290426370 AND u.username='admin' AND r.code='TENANT_ADMIN'
+ON CONFLICT DO NOTHING;
+INSERT INTO salon_store(id,name,code,status,tenant_id,create_by,create_time,deleted)
+SELECT 1001,'开发测试门店','DEMO',1,2084880957290426370,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS(SELECT 1 FROM salon_store WHERE id=1001);
+INSERT INTO salon_store_user(id,store_id,user_id,tenant_id,create_by,create_time,deleted)
+SELECT 1001,1001,2,2084880957290426370,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS(SELECT 1 FROM salon_store_user WHERE tenant_id=2084880957290426370 AND store_id=1001 AND user_id=2 AND deleted=0);
+
+INSERT INTO sys_role (id, name, code, sort, status, data_scope, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT 2, '店长', 'STORE_MANAGER', 2, 1, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM sys_role WHERE code = 'STORE_MANAGER' AND tenant_id = 1);
+
+INSERT INTO sys_role (id, name, code, sort, status, data_scope, order_staff_type, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT 3, '店员', 'STORE_STAFF', 3, 1, 4, 'STAFF', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM sys_role WHERE code = 'STORE_STAFF' AND tenant_id = 1);
+
+INSERT INTO salon_store (id, name, code, phone, address, business_hours, open_time, close_time, status, sort, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT 1000, '总店', 'HQ', '15061952394', NULL, '09:00-21:00', '09:00', '21:00', 1, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM salon_store WHERE id = 1000);
+
+INSERT INTO salon_store_user (id, store_id, user_id, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT 1000, 1000, 1, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+WHERE NOT EXISTS (SELECT 1 FROM salon_store_user WHERE store_id = 1000 AND user_id = 1 AND tenant_id = 1 AND deleted = 0);
+
+INSERT INTO salon_member_level
+    (id, tenant_id, name, level_no, card_template, level_type, service_discount,
+     goods_discount, point_rate, recharge_gift_rate, upgrade_threshold,
+     sort, status, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, 2084880957290426370, v.name, v.level_no, v.card_template, v.level_type,
+       v.service_discount, v.goods_discount, v.point_rate, 0.00, v.upgrade_threshold,
+       v.level_no, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (1005::int8, '普通会员', 0, 'lilac', 'REGULAR', 1.00, 1.00, 1.00, NULL::numeric),
+  (1006::int8, '银卡会员', 1, 'silver', 'REGULAR', 0.98, 1.00, 1.00, 1000::numeric),
+  (1007::int8, '金卡会员', 2, 'gold', 'REGULAR', 0.95, 0.99, 1.10, 3000::numeric),
+  (1008::int8, '钻石会员', 3, 'plum', 'REGULAR', 0.93, 0.98, 1.20, 8000::numeric),
+  (1011::int8, '尊享会员', 4, 'black-gold', 'REGULAR', 0.90, 0.97, 1.30, 15000::numeric),
+  (1012::int8, '新客体验会员', 100, 'lilac', 'ACTIVITY', 0.98, 1.00, 1.00, NULL::numeric)
+) AS v(id, name, level_no, card_template, level_type, service_discount, goods_discount, point_rate, upgrade_threshold)
+WHERE NOT EXISTS (
+    SELECT 1 FROM salon_member_level l WHERE l.id = v.id
+       OR (l.tenant_id = 2084880957290426370 AND l.deleted = 0 AND (l.name = v.name OR l.level_no = v.level_no))
+);
+
+INSERT INTO salon_member_tag (id, tenant_id, name, color, sort, status, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, 2084880957290426370, v.name, v.color, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (2007::int8, '高价值客户', 'red',    1),
+  (2008::int8, '烫染客户',   'purple', 2),
+  (2009::int8, '流失风险',   'gray',   3),
+  (2010::int8, '新会员',     'blue',   4),
+  (2011::int8, '老客户',     'green',  5),
+  (2012::int8, '生日客户',   'pink',   6)
+) AS v(id, name, color, sort)
+WHERE NOT EXISTS (SELECT 1 FROM salon_member_tag t WHERE t.id = v.id);
+
+INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT d.id + 1000, d.name, d.code, d.status, d.remark, d.group_code, 2084880957290426370, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM sys_dict_type d
+WHERE d.tenant_id = 1 AND d.deleted = 0
+  AND NOT EXISTS (SELECT 1 FROM sys_dict_type t WHERE t.code = d.code AND t.tenant_id = 2084880957290426370);
+
+INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
+SELECT d.id + 1000, d.type_code, d.name, d.value, d.sort, d.status, d.defaulted, d.remark, 2084880957290426370
+FROM sys_dict d
+WHERE d.tenant_id = 1
+  AND NOT EXISTS (SELECT 1 FROM sys_dict t WHERE t.type_code = d.type_code AND t.value = d.value AND t.tenant_id = 2084880957290426370);
+
+INSERT INTO salon_service_category (id, tenant_id, name, sort, status, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, 1, v.name, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (3001::int8, '剪发', 1),
+  (3002::int8, '烫发', 2),
+  (3003::int8, '染发', 3),
+  (3004::int8, '护理', 4),
+  (3005::int8, '洗护', 5),
+  (3006::int8, '造型', 6)
+) AS v(id, name, sort)
+WHERE NOT EXISTS (SELECT 1 FROM salon_service_category c WHERE c.id = v.id);
+
+INSERT INTO salon_goods_category (id, tenant_id, name, sort, status, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, 1, v.name, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (4001::int8, '洗护用品', 1),
+  (4002::int8, '造型用品', 2),
+  (4003::int8, '染护产品', 3),
+  (4004::int8, '日用周边', 4)
+) AS v(id, name, sort)
+WHERE NOT EXISTS (SELECT 1 FROM salon_goods_category c WHERE c.id = v.id);
+
+INSERT INTO salon_service (id, tenant_id, name, category_id, standard_price, member_price, duration, discountable, commissionable, sort, status, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, 1, v.name, v.category_id, v.standard_price, v.member_price, v.duration, 1, 1, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (5001::int8, '男士洗剪吹', 3001::int8, 45.00, 40.00, 40, 1),
+  (5002::int8, '女士洗剪吹', 3001::int8, 68.00, 60.00, 50, 2),
+  (5003::int8, '冷烫',       3002::int8, 188.00, 168.00, 120, 3)
+) AS v(id, name, category_id, standard_price, member_price, duration, sort)
+WHERE NOT EXISTS (SELECT 1 FROM salon_service s WHERE s.id = v.id);
+
+INSERT INTO salon_goods (id, tenant_id, name, category_id, barcode, sale_price, cost_price, stock_quantity, discountable, commissionable, sort, status, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, 1, v.name, v.category_id, v.barcode, v.sale_price, v.cost_price, v.stock_quantity, 1, 1, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (6001::int8, '丝蓓绮洗发水 500ml', 4001::int8, '6901234567890', 58.00, 32.00, 50, 1),
+  (6002::int8, '发蜡 100g',           4002::int8, '6901234567891', 38.00, 18.00, 80, 2)
+) AS v(id, name, category_id, barcode, sale_price, cost_price, stock_quantity, sort)
+WHERE NOT EXISTS (SELECT 1 FROM salon_goods g WHERE g.id = v.id);
+
+INSERT INTO salon_service_category (id, tenant_id, name, sort, status, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, 2084880957290426370, v.name, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (3007::int8, '剪发', 1),
+  (3008::int8, '烫发', 2),
+  (3009::int8, '染发', 3),
+  (3010::int8, '护理', 4),
+  (3011::int8, '洗护', 5),
+  (3012::int8, '造型', 6)
+) AS v(id, name, sort)
+WHERE NOT EXISTS (SELECT 1 FROM salon_service_category c WHERE c.id = v.id);
+
+INSERT INTO salon_goods_category (id, tenant_id, name, sort, status, create_by, create_time, update_by, update_time, deleted)
+SELECT v.id, 2084880957290426370, v.name, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM (VALUES
+  (4005::int8, '洗护用品', 1),
+  (4006::int8, '造型用品', 2),
+  (4007::int8, '染护产品', 3),
+  (4008::int8, '日用周边', 4)
+) AS v(id, name, sort)
+WHERE NOT EXISTS (SELECT 1 FROM salon_goods_category c WHERE c.id = v.id);
+
+INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
+SELECT d.id + 1000, d.name, d.code, d.status, d.remark, d.group_code, 2084880957290426370, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
+FROM sys_dict_type d
+WHERE d.tenant_id = 1 AND d.deleted = 0 AND d.code IN ('pay_method', 'order_status')
+  AND NOT EXISTS (SELECT 1 FROM sys_dict_type t WHERE t.code = d.code AND t.tenant_id = 2084880957290426370);
+
+INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
+SELECT d.id + 1000, d.type_code, d.name, d.value, d.sort, d.status, d.defaulted, d.remark, 2084880957290426370
+FROM sys_dict d
+WHERE d.tenant_id = 1 AND d.type_code IN ('pay_method', 'order_status')
+  AND NOT EXISTS (SELECT 1 FROM sys_dict t WHERE t.type_code = d.type_code AND t.value = d.value AND t.tenant_id = 2084880957290426370);
+
 INSERT INTO salon_recharge_activity (id, tenant_id, name, threshold_amount, gift_amount, sort, status, create_by, create_time, update_by, update_time, deleted)
 SELECT v.id, 1, v.name, v.threshold_amount, v.gift_amount, v.sort, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM (VALUES
@@ -608,124 +642,167 @@ FROM (VALUES
 ) AS v(id, name, threshold_amount, gift_amount, sort)
 WHERE NOT EXISTS (SELECT 1 FROM salon_recharge_activity a WHERE a.id = v.id);
 
--- ===== 支付渠道配置（二期直连前置） =====
-
--- 字典：pay_channel 支付渠道（契约型，value 不得偏离通用）
-INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 9, '支付渠道', 'pay_channel', 1, '租户支付配置渠道', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'pay_channel' AND tenant_id = 1);
-INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
-SELECT v.id, 'pay_channel', v.name, v.value, v.sort, 1, 0, NULL, 1
-FROM (VALUES
-  (131::int8, '微信支付', 'wxpay',       1),
-  (132::int8, '支付宝',   'alipay',      2),
-  (133::int8, '收钱吧',   'shouqianba',  3),
-  (134::int8, '扫呗',     'saibe',       4),
-  (135::int8, '富掌柜',   'fuzhangui',   5),
-  (136::int8, '手动录入', 'manual',      6)
-) AS v(id, name, value, sort)
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'pay_channel' AND d.value = v.value AND d.tenant_id = 1);
-
--- 字典：pay_settle_type 结算模式（契约型）
-INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 10, '支付结算模式', 'pay_settle_type', 1, '租户支付结算模式', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'pay_settle_type' AND tenant_id = 1);
-INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
-SELECT v.id, 'pay_settle_type', v.name, v.value, v.sort, 1, 0, NULL, 1
-FROM (VALUES
-  (141::int8, '商户直连',   'self_merchant',  1),
-  (142::int8, '聚合拉单',   'aggregate_pull', 2),
-  (143::int8, '手动录入',   'manual',         3)
-) AS v(id, name, value, sort)
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'pay_settle_type' AND d.value = v.value AND d.tenant_id = 1);
-
--- 字典：pay_config_status 支付配置状态（契约型）
-INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT 11, '支付配置状态', 'pay_config_status', 1, '租户支付配置验证状态', 'system', 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE code = 'pay_config_status' AND tenant_id = 1);
-INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
-SELECT v.id, 'pay_config_status', v.name, v.value, v.sort, 1, 0, NULL, 1
-FROM (VALUES
-  (151::int8, '待验证',   'pending', 1),
-  (152::int8, '验证通过', 'active',  2),
-  (153::int8, '验证失败', 'invalid', 3)
-) AS v(id, name, value, sort)
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'pay_config_status' AND d.value = v.value AND d.tenant_id = 1);
-
--- 字典租户副本（2084880957290426370，id = 租户1 + 1000）
 INSERT INTO sys_dict_type (id, name, code, status, remark, group_code, tenant_id, create_by, create_time, update_by, update_time, deleted)
 SELECT d.id + 1000, d.name, d.code, d.status, d.remark, d.group_code, 2084880957290426370, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
 FROM sys_dict_type d
 WHERE d.tenant_id = 1 AND d.deleted = 0 AND d.code IN ('pay_channel', 'pay_settle_type', 'pay_config_status')
   AND NOT EXISTS (SELECT 1 FROM sys_dict_type t WHERE t.code = d.code AND t.tenant_id = 2084880957290426370);
+
 INSERT INTO sys_dict (id, type_code, name, value, sort, status, defaulted, remark, tenant_id)
 SELECT d.id + 1000, d.type_code, d.name, d.value, d.sort, d.status, d.defaulted, d.remark, 2084880957290426370
 FROM sys_dict d
-WHERE d.tenant_id = 1 AND d.deleted = 0 AND d.type_code IN ('pay_channel', 'pay_settle_type', 'pay_config_status')
+WHERE d.tenant_id = 1 AND d.type_code IN ('pay_channel', 'pay_settle_type', 'pay_config_status')
   AND NOT EXISTS (SELECT 1 FROM sys_dict t WHERE t.type_code = d.type_code AND t.value = d.value AND t.tenant_id = 2084880957290426370);
 
--- 菜单：支付配置 170（挂业务配置 19）
-INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, v.parent_id, v.name, v.type, v.path, v.component, NULL, v.tree_path, v.meta, NULL, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (170::int8, 19::int8, 'payConfig', 1, 'pay-config', 'biz/pay-config/index', '0,19', '{"title":"支付配置","icon":"credit-card","rank":6,"showLink":true}')
-) AS v(id, parent_id, name, type, path, component, tree_path, meta)
-WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
-
--- 按钮（type=4）：支付配置 biz:pay:config:*（资金敏感，店员不授权）
-INSERT INTO sys_menu (id, parent_id, name, type, path, component, redirect, tree_path, meta, perm, tenant_id, create_by, create_time, update_by, update_time, deleted)
-SELECT v.id, v.parent_id, v.name, 4, NULL, NULL, NULL, v.tree_path, v.meta, v.perm, 1, 0, CURRENT_TIMESTAMP, 0, CURRENT_TIMESTAMP, 0
-FROM (VALUES
-  (194::int8, 170::int8, 'payConfigList',   '0,19,170', '{"title":"查看列表"}',   'biz:pay:config:list'),
-  (195::int8, 170::int8, 'payConfigView',   '0,19,170', '{"title":"查看详情"}',   'biz:pay:config:view'),
-  (196::int8, 170::int8, 'payConfigAdd',    '0,19,170', '{"title":"新增配置"}',   'biz:pay:config:add'),
-  (197::int8, 170::int8, 'payConfigEdit',   '0,19,170', '{"title":"编辑配置"}',   'biz:pay:config:edit'),
-  (198::int8, 170::int8, 'payConfigDelete', '0,19,170', '{"title":"删除配置"}',   'biz:pay:config:delete'),
-  (199::int8, 170::int8, 'payConfigVerify', '0,19,170', '{"title":"验参自检"}',   'biz:pay:config:verify')
-) AS v(id, parent_id, name, tree_path, meta, perm)
-WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id = v.id);
-
--- 店长(role 2)：支付配置全按钮（渠道参数与资金相关，店员不授权）
-INSERT INTO sys_role_menu (role_id, menu_id, type)
-SELECT 2, m.id, 1 FROM sys_menu m
-WHERE m.id IN (19, 170, 194, 195, 196, 197, 198, 199)
-  AND NOT EXISTS (SELECT 1 FROM sys_role_menu rm WHERE rm.role_id = 2 AND rm.menu_id = m.id AND rm.type = 1);
-
-
--- 会员设置（业务配置）；租户管理员可管理，店长仅查看，店员不授权。
-INSERT INTO sys_menu (id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
-SELECT v.id,v.parent_id,v.name,v.type,v.path,v.component,v.tree_path,v.meta,v.perm,1,0,CURRENT_TIMESTAMP,0
-FROM (VALUES
- (201::int8,19::int8,'memberSettings',1,'member-settings','biz/member-settings/index','0,19','{"title":"会员设置","icon":"settings","rank":1,"showLink":true}',NULL),
- (202::int8,201::int8,'memberSettingsList',4,NULL,NULL,'0,19,201','{"title":"查看会员设置"}','biz:memberSettings:list'),
- (203::int8,201::int8,'memberSettingsEdit',4,NULL,NULL,'0,19,201','{"title":"修改会员设置"}','biz:memberSettings:edit')
-) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
-WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id);
-INSERT INTO sys_role_menu (role_id,menu_id,type)
-SELECT r.id,m.id,1 FROM sys_role r CROSS JOIN sys_menu m
-WHERE r.deleted=0 AND ((r.code='ROOT' AND r.tenant_id=1 AND m.id IN (201,202,203)) OR (r.code='TENANT_ADMIN' AND m.id IN (19,201,202,203)) OR (r.code='STORE_MANAGER' AND m.id IN (19,201,202)))
-AND NOT EXISTS(SELECT 1 FROM sys_role_menu rm WHERE rm.role_id=r.id AND rm.menu_id=m.id AND rm.type=1);
-INSERT INTO sys_dict(id,type_code,name,value,sort,status,defaulted,tenant_id)
-SELECT v.id,'point_change_type',v.name,v.value,v.id::int4,1,0,1
-FROM (VALUES (70::int8,'退款奖励回收','10'),(71::int8,'奖励抵扣待追回','11')) v(id,name,value)
-WHERE NOT EXISTS(SELECT 1 FROM sys_dict d WHERE d.type_code='point_change_type' AND d.value=v.value AND d.tenant_id=1);
 INSERT INTO sys_dict(id,type_code,name,value,sort,status,defaulted,tenant_id)
 SELECT d.id+1000,d.type_code,d.name,d.value,d.sort,d.status,d.defaulted,2084880957290426370
 FROM sys_dict d WHERE d.tenant_id=1 AND d.type_code='point_change_type' AND d.value IN ('10','11')
 AND NOT EXISTS(SELECT 1 FROM sys_dict t WHERE t.tenant_id=2084880957290426370 AND t.type_code=d.type_code AND t.value=d.value);
--- 财务与经营：默认授权 ROOT、租户管理员、店长，店员不默认开放。
-INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
-SELECT v.id,v.parent_id,v.name,v.type,v.path,v.component,v.tree_path,v.meta,v.perm,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
- (210::int8,0::int8,'financeCenter',2,'/finance','Layout','0','{"title":"经营财务","icon":"wallet","rank":30,"showLink":true}',NULL),
- (211::int8,210::int8,'finance',1,'daily','biz/finance/index','0,210','{"title":"财务日结","icon":"receipt","rank":1,"showLink":true}',NULL),
- (212::int8,210::int8,'reports',1,'reports','biz/reports/index','0,210','{"title":"经营报表","icon":"clipboard-list","rank":2,"showLink":true}',NULL),
- (213::int8,211::int8,'financeList',4,NULL,NULL,'0,210,211','{"title":"查看财务"}','biz:finance:list'),
- (214::int8,211::int8,'financeSettle',4,NULL,NULL,'0,210,211','{"title":"确认日结"}','biz:finance:settle'),
- (215::int8,211::int8,'financeExport',4,NULL,NULL,'0,210,211','{"title":"导出财务"}','biz:finance:export'),
- (216::int8,212::int8,'reportList',4,NULL,NULL,'0,210,212','{"title":"查看经营报表"}','biz:report:list')
-) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
-WHERE NOT EXISTS(SELECT 1 FROM sys_menu m WHERE m.id=v.id);
-INSERT INTO sys_role_menu(role_id,menu_id,type)
-SELECT r.id,m.id,1 FROM sys_role r CROSS JOIN sys_menu m
-WHERE r.deleted=0 AND r.code IN('ROOT','TENANT_ADMIN','STORE_MANAGER') AND m.id BETWEEN 210 AND 216
-AND NOT EXISTS(SELECT 1 FROM sys_role_menu rm WHERE rm.role_id=r.id AND rm.menu_id=m.id AND rm.type=1);
+
+UPDATE salon_recharge_activity
+SET gift_mode = COALESCE(gift_mode, 'FIXED'),
+    freeze_mode = COALESCE(freeze_mode, 'NONE'),
+    principal_usable_when_frozen = COALESCE(principal_usable_when_frozen, 1),
+    gift_independent_use = COALESCE(gift_independent_use, 1),
+    near_expiry_priority = COALESCE(near_expiry_priority, 1),
+    allow_member_discount = COALESCE(allow_member_discount, 1),
+    allow_points = COALESCE(allow_points, 1),
+    allow_other_discount = COALESCE(allow_other_discount, 1),
+    version_no = COALESCE(version_no, 1),
+    publish_status = COALESCE(publish_status, 'DRAFT')
+WHERE deleted = 0;
+
+UPDATE salon_recharge_order o
+SET activity_version_no = a.version_no
+FROM salon_recharge_activity a
+WHERE o.activity_id = a.id AND o.activity_version_no IS NULL;
+-- @development-end
+
+-- @preset-role-menus-begin
+-- 由 scripts/sync_init_data.py 按 PresetRoleMenus 生成；所有菜单插入完成后才授权。
+-- 只补充缺失授权，不覆盖已有角色的人工配置；新建租户由相同 Java 模板初始化。
+WITH RECURSIVE selected(role_id, menu_id) AS (
+    SELECT r.id, m.id FROM sys_role r CROSS JOIN sys_menu m
+    WHERE r.deleted = 0 AND m.deleted = 0 AND (
+        (r.code = 'ROOT' AND r.tenant_id = 1)
+        OR (r.code = 'TENANT_ADMIN' AND (
+            m.perm LIKE 'biz:%' OR m.perm LIKE 'system:user:%'
+            OR m.perm LIKE 'system:role:%' OR m.perm LIKE 'system:dept:%'))
+        OR (r.code = 'STORE_MANAGER' AND m.perm IN (
+          'system:user:list',
+          'system:user:view',
+          'system:user:add',
+          'system:user:edit',
+          'system:user:delete',
+          'system:user:password',
+          'system:user:status',
+          'system:dept:list',
+          'system:dept:view',
+          'system:dept:add',
+          'system:dept:edit',
+          'biz:store:list',
+          'biz:store:view',
+          'biz:store:edit',
+          'biz:member:list',
+          'biz:member:view',
+          'biz:member:add',
+          'biz:member:edit',
+          'biz:member:delete',
+          'biz:member:tag',
+          'biz:memberBalance:adjust',
+          'biz:memberBalance:log',
+          'biz:memberPoint:adjust',
+          'biz:memberPoint:log',
+          'biz:memberLevel:list',
+          'biz:memberLevel:view',
+          'biz:memberLevel:add',
+          'biz:memberLevel:edit',
+          'biz:memberLevel:delete',
+          'biz:memberTag:list',
+          'biz:memberTag:view',
+          'biz:memberTag:add',
+          'biz:memberTag:edit',
+          'biz:memberTag:delete',
+          'biz:serviceCategory:list',
+          'biz:serviceCategory:view',
+          'biz:serviceCategory:add',
+          'biz:serviceCategory:edit',
+          'biz:serviceCategory:delete',
+          'biz:serviceItem:list',
+          'biz:serviceItem:view',
+          'biz:serviceItem:add',
+          'biz:serviceItem:edit',
+          'biz:serviceItem:delete',
+          'biz:goodsCategory:list',
+          'biz:goodsCategory:view',
+          'biz:goodsCategory:add',
+          'biz:goodsCategory:edit',
+          'biz:goodsCategory:delete',
+          'biz:goods:list',
+          'biz:goods:view',
+          'biz:goods:add',
+          'biz:goods:edit',
+          'biz:goods:delete',
+          'biz:order:list',
+          'biz:order:view',
+          'biz:order:add',
+          'biz:order:pay',
+          'biz:order:cancel',
+          'biz:order:refund',
+          'biz:order:staff-edit',
+          'biz:recharge:list',
+          'biz:recharge:view',
+          'biz:recharge:add',
+          'biz:recharge:refund',
+          'biz:rechargeActivity:list',
+          'biz:rechargeActivity:view',
+          'biz:rechargeActivity:add',
+          'biz:rechargeActivity:edit',
+          'biz:rechargeActivity:delete',
+          'biz:memberSettings:list',
+          'biz:finance:list',
+          'biz:finance:settle',
+          'biz:finance:export',
+          'biz:report:list',
+          'biz:pay:reconcile:view',
+          'biz:pay:reconcile:import',
+          'biz:pay:reconcile:confirm',
+          'biz:commission:list',
+          'biz:commission:confirm'))
+        OR (r.code = 'STORE_STAFF' AND m.perm IN (
+          'biz:store:list',
+          'biz:store:view',
+          'biz:member:list',
+          'biz:member:view',
+          'biz:member:add',
+          'biz:member:edit',
+          'biz:member:tag',
+          'biz:memberBalance:log',
+          'biz:memberPoint:log',
+          'biz:serviceCategory:list',
+          'biz:serviceCategory:view',
+          'biz:serviceItem:list',
+          'biz:serviceItem:view',
+          'biz:goodsCategory:list',
+          'biz:goodsCategory:view',
+          'biz:goods:list',
+          'biz:goods:view',
+          'biz:order:list',
+          'biz:order:view',
+          'biz:order:add',
+          'biz:order:pay',
+          'biz:recharge:list',
+          'biz:recharge:view',
+          'biz:commission:list'))
+    )
+    UNION
+    SELECT s.role_id, parent.id FROM selected s
+    JOIN sys_menu child ON child.id = s.menu_id
+    JOIN sys_menu parent ON parent.id = child.parent_id AND parent.deleted = 0
+)
+INSERT INTO sys_role_menu(role_id, menu_id, type)
+SELECT role_id, menu_id, 1 FROM selected
+ON CONFLICT (role_id, menu_id, type) DO NOTHING;
+-- @preset-role-menus-end
+
+COMMIT;

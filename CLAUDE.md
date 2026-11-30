@@ -108,7 +108,7 @@
 - 多表写：`@Transactional(rollbackFor = Exception.class)`；只读不加事务；注意自调用不走代理。
 - 业务失败抛 `BizException`；列表勿返回 null（空列表/空分页）。
 - 字典表 `sys_dict` / `sys_dict_type`；业务只存 value；新建字典先 type 再项；VO `@Dict`，勿手写拼装。
-- **字典租户模式（强制）**：字典为「通用（默认租户 1 = 模板）+ 租户覆盖」--缓存键通用 `system:core:dict:{typeCode}`、租户 `system:core:dict:{typeCode}:{tenantId}`，同 value 租户覆盖通用（与 wj-framework `DictAspect` 对齐；表走 `ignore-tables`，由代码手动分键：写入 `SystemCacheServiceImpl`、读取 `listDictOptions` / 翻译切面）。**每次新增字典种子 SQL（`data.sql` / `migrate-*.sql`）必须同步加一份租户 `2084880957290426370` 的副本**（INSERT..SELECT 自租户 1，`id + 1000`，NOT EXISTS 守卫）。契约型字典（余额桶/变动类型等）value 不得偏离通用，租户副本只能改名称/排序；字典维护权限仍仅 ROOT。
+- **字典租户模式（强制）**：字典为「通用（默认租户 1 = 模板）+ 租户覆盖」--缓存键通用 `system:core:dict:{typeCode}`、租户 `system:core:dict:{typeCode}:{tenantId}`，同 value 租户覆盖通用（与 wj-framework `DictAspect` 对齐；表走 `ignore-tables`，由代码手动分键：写入 `SystemCacheServiceImpl`、读取 `listDictOptions` / 翻译切面）。通用种子汇总 `data.sql` 并生成 `init_data.sql`；正式租户副本由开通服务按勾选类型复制，不向生产脚本写入固定开发租户ID。契约型字典（余额桶/变动类型等）value 不得偏离通用，字典维护权限仅 ROOT。
 - 缓存更新路径须失效/刷新，与既有 cache 策略一致。
 
 ### 5. 数据访问 / SQL
@@ -117,7 +117,7 @@
 - 避免 `SELECT *`、循环内逐条 SQL；分页有 pageSize 上限。
 - 运行库 **PostgreSQL**；方言须注释。
 - 租户业务表继承 `BaseTenantEntity`；行级过滤 Mapper 加 `@DataPermission`。
-- DDL/种子：`sql/` 与/或 boot 的 `schema.sql` / `data.sql`。
+- **部署脚本汇总（强制）**：生产新库只执行 boot 的 `schema.sql → init_data.sql`，开发空库执行 `schema.sql → data.sql`。新增 DDL/ALTER/索引/约束/注释必须汇总 `schema.sql`；菜单/字典等 INSERT 种子必须汇总 `data.sql`，不能只写 `sql/migrate-*.sql`。开发专用数据放在 `-- @development-begin` / `-- @development-end` 内；运行 `python scripts/sync_init_data.py` 生成并提交 `init_data.sql`，用 `--check` 校验。正式租户的默认角色、管理员和可选门店/模板数据由租户开通代码生成。默认授权维护 `PresetRoleMenus`，不用固定菜单ID。
 - **建表/字段必须写注释**：PG 用 `COMMENT ON TABLE` / `COMMENT ON COLUMN`（不支持 `CREATE TABLE` 内联注释）；新表与新字段无 comment 视为不合规。`schema.sql` 建表即带注释，存量库用 `sql/migrate-*.sql` 补。
 
 ### 6. 并发与性能（摘要）
@@ -195,7 +195,7 @@ mvn clean package -DskipTests
 java -jar hair-salon-boot/target/hair-salon-boot-1.0.0-SNAPSHOT.jar
 ```
 
-默认账号：`admin` / `admin123`。
+系统管理员账号：`admin`，初始强密码以部署约定为准（种子仅存 BCrypt 哈希）；其他新用户初始密码默认为 `default_password`，首次登录须改密。
 
 ---
 

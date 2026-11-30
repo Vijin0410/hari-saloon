@@ -13,7 +13,7 @@ import org.springframework.stereotype.Component;
 public class SalonProperties {
 
     /** 后台建人 / 开通租户管理员初始密码 */
-    private String defaultPassword = "admin123";
+    private String defaultPassword = "default_password";
 
     /**
      * 密码最长有效天数；距上次自行改密超过该天数须强制重置。

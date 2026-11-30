@@ -144,7 +144,7 @@ function TenantCreateDialog({
 
   return (
     <Modal
-      description="管理员初始密码留空则使用系统默认密码（wj.salon.default-password）。"
+      description="初始密码留空时使用 default_password，首次登录后需修改密码。"
       footer={
         <>
           <Button onClick={onClose} variant="secondary">
@@ -177,7 +177,7 @@ function TenantCreateDialog({
             <Input invalid={Boolean(errors.adminUsername)} {...register('adminUsername')} />
           </Field>
           <Field label="管理员初始密码">
-            <Input placeholder="默认 admin123" type="password" {...register('adminPassword')} />
+            <Input placeholder="默认 default_password" type="password" {...register('adminPassword')} />
           </Field>
         </div>
 

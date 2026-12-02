@@ -17,9 +17,9 @@ public class OrderItemVO {
     private Long itemId;
     @Schema(description = "名称快照")
     private String itemName;
-    @Schema(description = "原单价")
+    @Schema(description = "下单时默认基准单价（服务可能为会员价）")
     private BigDecimal unitPrice;
-    @Schema(description = "实际单价")
+    @Schema(description = "收银确认的等级折扣前单价")
     private BigDecimal price;
     @Schema(description = "数量")
     private Integer quantity;

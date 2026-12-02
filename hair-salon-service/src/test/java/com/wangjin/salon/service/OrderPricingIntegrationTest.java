@@ -1,0 +1,254 @@
+package com.wangjin.salon.service;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.config.GlobalConfig;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wangjin.common.mybatis.config.MybatisPlusConfig;
+import com.wangjin.common.security.context.LoginUser;
+import com.wangjin.common.security.context.UserContext;
+import com.wangjin.salon.service.config.PayProperties;
+import com.wangjin.salon.service.converter.*;
+import com.wangjin.salon.service.model.form.*;
+import com.wangjin.salon.service.model.query.*;
+import com.wangjin.salon.service.model.vo.*;
+import com.wangjin.salon.service.service.*;
+import com.wangjin.salon.service.service.impl.*;
+import jakarta.validation.Validation;
+import org.apache.ibatis.session.SqlSessionFactory;
+import org.junit.*;
+import org.mapstruct.factory.Mappers;
+import org.mybatis.spring.annotation.MapperScan;
+import org.springframework.context.annotation.*;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.*;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
+
+import javax.sql.DataSource;
+import java.math.BigDecimal;
+import java.nio.file.*;
+import java.sql.*;
+import java.time.LocalDate;
+import java.util.*;
+
+import static org.junit.Assert.*;
+import static org.mockito.Mockito.*;
+
+/** 真实PG随机schema：订单保存/修改/分页/详情/支付、积分、财报和提成金额回归。 */
+public class OrderPricingIntegrationTest {
+    private static AnnotationConfigApplicationContext context;
+    private static JdbcTemplate jdbc;
+    private static String schema, url;
+    private OrderService orders;
+
+    @Configuration
+    @EnableTransactionManagement
+    @Import({MybatisPlusConfig.class, OrderServiceImpl.class, MemberAssetServiceImpl.class,
+            MemberBalanceBatchServiceImpl.class, MemberLevelServiceImpl.class,
+            OrderStaffServiceImpl.class, CommissionServiceImpl.class, FinanceServiceImpl.class,
+            SalonStorePermissionService.class})
+    @MapperScan({"com.wangjin.salon.service.mapper", "com.wangjin.salon.system.mapper"})
+    static class Config {
+        @Bean DataSource dataSource() { return new DriverManagerDataSource(url, System.getenv("SALON_TEST_DB_USER"), System.getenv("SALON_TEST_DB_PASSWORD")); }
+        @Bean SqlSessionFactory sqlSessionFactory(DataSource ds, GlobalConfig global, MybatisPlusInterceptor interceptor) throws Exception {
+            MybatisSqlSessionFactoryBean factory = new MybatisSqlSessionFactoryBean();
+            factory.setDataSource(ds); factory.setGlobalConfig(global); factory.setPlugins(interceptor);
+            MybatisConfiguration configuration = new MybatisConfiguration(); configuration.setMapUnderscoreToCamelCase(true);
+            factory.setConfiguration(configuration);
+            factory.setMapperLocations(new PathMatchingResourcePatternResolver().getResources("classpath*:/mapper/**/*.xml"));
+            return factory.getObject();
+        }
+        @Bean PlatformTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }
+        @Bean ObjectMapper objectMapper() { return new ObjectMapper().findAndRegisterModules(); }
+        @Bean PayProperties payProperties() { return new PayProperties(); }
+        @Bean TenantPayConfigService payConfig() { return mock(TenantPayConfigService.class); }
+        @Bean OrderRefundService refunds() { return mock(OrderRefundService.class); }
+        @Bean MemberSettingsService settings() {
+            MemberSettingsService service = mock(MemberSettingsService.class);
+            when(service.pointsEnabled(anyLong())).thenReturn(true); when(service.pointsEnabled()).thenReturn(true);
+            return service;
+        }
+        @Bean CommissionConverter commissionConverter() { return Mappers.getMapper(CommissionConverter.class); }
+        @Bean MemberLevelConverter levelConverter() { return Mappers.getMapper(MemberLevelConverter.class); }
+        @Bean OrderStaffChangeConverter staffConverter() { return Mappers.getMapper(OrderStaffChangeConverter.class); }
+    }
+
+    @BeforeClass public static void start() throws Exception {
+        Assume.assumeNotNull(System.getenv("SALON_TEST_DB_URL"));
+        schema = "order_pricing_test_" + UUID.randomUUID().toString().replace("-", "");
+        String base = System.getenv("SALON_TEST_DB_URL");
+        url = base + (base.contains("?") ? "&" : "?") + "currentSchema=" + schema;
+        try (Connection c = connect(); Statement s = c.createStatement()) {
+            s.execute("CREATE SCHEMA " + schema); s.execute("SET search_path TO " + schema);
+            s.execute(Files.readString(Path.of("../hair-salon-boot/src/main/resources/schema.sql")));
+            String comments = Files.readString(Path.of("../sql/migrate-order-pricing-meaning.sql"));
+            s.execute(comments); s.execute(comments);
+        }
+        context = new AnnotationConfigApplicationContext(Config.class);
+        jdbc = new JdbcTemplate(context.getBean(DataSource.class));
+    }
+    private static Connection connect() throws SQLException {
+        return DriverManager.getConnection(System.getenv("SALON_TEST_DB_URL"), System.getenv("SALON_TEST_DB_USER"), System.getenv("SALON_TEST_DB_PASSWORD"));
+    }
+    @AfterClass public static void stop() throws Exception {
+        if (context != null) context.close();
+        if (schema != null) try (Connection c = connect(); Statement s = c.createStatement()) { s.execute("DROP SCHEMA " + schema + " CASCADE"); }
+        UserContext.clear();
+    }
+    private static void login(long tenant) { UserContext.set(LoginUser.builder().userId(5L).tenantId(tenant).roles(Set.of("TENANT_ADMIN")).build()); }
+
+    @Before public void seed() {
+        login(1); orders = context.getBean(OrderService.class);
+        jdbc.execute("TRUNCATE salon_order,salon_order_item,salon_order_payment,salon_pay_record,salon_member,salon_member_level,salon_service,salon_goods,salon_store,salon_store_user,sys_user,salon_member_point_log,salon_commission_record,salon_commission_rule,salon_daily_settlement");
+        jdbc.update("INSERT INTO salon_store(id,tenant_id,name) VALUES(1,1,'计价门店'),(2,2,'其他租户门店')");
+        jdbc.update("INSERT INTO sys_user(id,tenant_id,username,password,nickname,status) VALUES(5,1,'pricing','test','服务人员',1)");
+        jdbc.update("INSERT INTO salon_store_user(id,tenant_id,store_id,user_id) VALUES(1,1,1,5)");
+        jdbc.update("INSERT INTO salon_member_level(id,tenant_id,name,level_no,service_discount,goods_discount,point_rate,status) VALUES(20,1,'九折',1,0.9,0.8,1.2,1)");
+        jdbc.update("INSERT INTO salon_member(id,tenant_id,store_id,name,level_id,points,status) VALUES(10,1,1,'计价会员',20,2000,1)");
+        jdbc.update("INSERT INTO salon_service(id,tenant_id,name,standard_price,member_price,discountable,status) VALUES(30,1,'剪发',60,NULL,1,1),(31,1,'不打折服务',100,NULL,0,1),(32,1,'已有会员价',100,90,1,1)");
+        jdbc.update("INSERT INTO salon_goods(id,tenant_id,name,sale_price,stock_quantity,discountable,status) VALUES(40,1,'商品',20,100,1,1)");
+        jdbc.update("INSERT INTO salon_member_point_log(id,tenant_id,member_id,store_id,change_type,before_points,change_points,after_points,remaining_points) VALUES(1,1,10,1,3,0,2000,2000,2000)");
+        jdbc.update("INSERT INTO salon_commission_rule(id,tenant_id,name,store_id,source_type,mode,basis,rate,assistant_share,refund_clawback,start_date,status,version_no) VALUES(1,1,'服务提成',1,'SERVICE','PERCENT','LABOR',0.2,0,1,?,'PUBLISHED',1)", LocalDate.now().minusDays(2));
+    }
+    private static BigDecimal m(String amount) { return new BigDecimal(amount); }
+    private static void amount(String expected, BigDecimal actual) { assertNotNull(actual); assertEquals(expected + " != " + actual, 0, m(expected).compareTo(actual)); }
+    private OrderSaveForm.OrderItemForm line(int type, long item, String price, int qty) {
+        var row = new OrderSaveForm.OrderItemForm(); row.setItemType(type); row.setItemId(item); row.setPrice(m(price)); row.setQuantity(qty); row.setStaffId(5L); return row;
+    }
+    private OrderSaveForm form(Long member, OrderSaveForm.OrderItemForm... lines) {
+        OrderSaveForm form = new OrderSaveForm(); form.setStoreId(1L); form.setMemberId(member); form.setItems(List.of(lines)); return form;
+    }
+    private OrderPayForm payment(String money, int points) {
+        var row = new OrderPayForm.OrderPaymentForm(); row.setPayMethod(1); row.setAmount(m(money));
+        var pay = new OrderPayForm(); pay.setUsePoints(points); pay.setCashReceived(m(money)); pay.setPayments(m(money).signum() == 0 ? List.of() : List.of(row)); return pay;
+    }
+    private OrderDetailVO assertPricing(long id, String gross, String discount, String due) {
+        OrderDetailVO detail = orders.getDetail(id);
+        assertFalse(Boolean.TRUE.equals(detail.getPricingAuditPending()));
+        amount(gross, detail.getItemAmount()); amount(discount, detail.getDiscountAmount()); amount(due, detail.getPayableAmount());
+        var query = new OrderPageQuery(); query.setPageSize(100);
+        OrderPageVO page = orders.getPage(query).getRecords().stream().filter(row -> row.getId() == id).findFirst().orElseThrow();
+        assertEquals(detail.getItemAmount(), page.getItemAmount()); assertEquals(detail.getDiscountAmount(), page.getDiscountAmount()); assertEquals(detail.getPricingAuditPending(), page.getPricingAuditPending());
+        return detail;
+    }
+    private void assertStored(long id, String gross, String discount, String due) {
+        Map<String,Object> stored = jdbc.queryForMap("SELECT item_amount,discount_amount,payable_amount FROM salon_order WHERE id=?", id);
+        amount(gross, (BigDecimal)stored.get("item_amount")); amount(discount,(BigDecimal)stored.get("discount_amount")); amount(due,(BigDecimal)stored.get("payable_amount"));
+        assertPricing(id, gross, discount, due);
+    }
+
+    @Test public void walkinMarkupDoesNotCreateNegativeMemberDiscount() {
+        long id = orders.savePending(form(null, line(1,30,"100",1)));
+        assertStored(id,"100","0","100"); orders.pay(id, payment("100",0));
+        amount("100",orders.getDetail(id).getReceivedAmount());
+    }
+    @Test public void walkinMarkdownIsNotMemberDiscount() {
+        long id = orders.savePending(form(null, line(1,31,"80",1)));
+        assertStored(id,"80","0","80"); orders.pay(id,payment("80",0)); amount("80",orders.getDetail(id).getReceivedAmount());
+    }
+    @Test public void memberDiscountPreservesReceivableAndPayment() {
+        long id = orders.savePending(form(10L, line(1,30,"100",1)));
+        assertStored(id,"100","10","90"); orders.pay(id,payment("90",0)); amount("90",orders.getDetail(id).getReceivedAmount());
+    }
+    @Test public void markupWithPointsKeepsSettlementFinanceAndLaborBasis() throws Exception {
+        long id = orders.savePending(form(10L, line(1,30,"100",1)));
+        orders.pay(id,payment("80",1000));
+        OrderDetailVO detail = orders.getDetail(id); amount("80",detail.getReceivedAmount()); amount("10",detail.getPointDeductAmount());
+        amount("80",jdbc.queryForObject("SELECT SUM(amount) FROM salon_order_payment WHERE order_id=? AND pay_method != 7",BigDecimal.class,id));
+        amount("90",jdbc.queryForObject("SELECT SUM(labor_basis) FROM salon_commission_record WHERE source_id=?",BigDecimal.class,id));
+        amount("18",jdbc.queryForObject("SELECT SUM(commission_amount) FROM salon_commission_record WHERE source_id=?",BigDecimal.class,id));
+        amount("80",jdbc.queryForObject("SELECT total_consume_amount FROM salon_member WHERE id=10",BigDecimal.class));
+        assertEquals(Integer.valueOf(1096),jdbc.queryForObject("SELECT points FROM salon_member WHERE id=10",Integer.class));
+        FinanceSummaryVO summary = context.getBean(FinanceService.class).report(new FinanceQuery()).getSummary();
+        amount("80",summary.getConsumptionAmount()); amount("90",summary.getFaceAmount()); amount("80",summary.getGrossRevenue());
+        String output = System.getenv("SALON_PRICING_FINGERPRINT_OUTPUT");
+        if (output != null) {
+            Map<String,Object> fingerprint = new TreeMap<>();
+            fingerprint.put("lines", jdbc.queryForList("SELECT unit_price,price,quantity,discount_rate,subtotal FROM salon_order_item WHERE order_id=? ORDER BY id",id));
+            fingerprint.put("payments", jdbc.queryForList("SELECT pay_method,amount FROM salon_order_payment WHERE order_id=? ORDER BY pay_method",id));
+            fingerprint.put("settlement", jdbc.queryForList("SELECT payable_amount,point_deduct_points,point_deduct_amount,received_amount,change_amount FROM salon_order WHERE id=?",id));
+            fingerprint.put("member", jdbc.queryForList("SELECT points,total_consume_amount FROM salon_member WHERE id=10"));
+            fingerprint.put("commission", jdbc.queryForList("SELECT face_amount,labor_basis,commission_amount FROM salon_commission_record WHERE source_id=? ORDER BY staff_id",id));
+            fingerprint.put("finance",List.of(summary.getConsumptionAmount(),summary.getFaceAmount(),summary.getGrossRevenue(),summary.getNetRevenue()));
+            Files.writeString(Path.of(output), new ObjectMapper().writerWithDefaultPrettyPrinter().writeValueAsString(fingerprint));
+        }
+    }
+    @Test public void serviceMemberPriceStillStacksWithLevelDiscount() {
+        long id = orders.savePending(form(10L,line(1,32,"90",1)));
+        assertStored(id,"90","9","81"); amount("90",orders.getDetail(id).getItems().get(0).getUnitPrice());
+        orders.pay(id,payment("81",0)); amount("81",orders.getDetail(id).getReceivedAmount());
+    }
+    @Test public void perLineRoundingMultipleQuantitiesAndDiscountability() {
+        long id = orders.savePending(form(10L,line(1,30,"0.05",3),line(2,40,"0.07",2),line(1,31,"0.11",2)));
+        assertStored(id,"0.51","0.04","0.47"); orders.pay(id,payment("0.47",0));
+        amount("0.47",orders.getDetail(id).getReceivedAmount()); assertEquals(Integer.valueOf(98),jdbc.queryForObject("SELECT stock_quantity FROM salon_goods WHERE id=40",Integer.class));
+    }
+    @Test public void pendingUpdateRebuildsOneConsistentSetOfLines() {
+        long id = orders.savePending(form(null,line(1,30,"100",1)));
+        orders.updatePending(id,form(10L,line(1,30,"80",2)));
+        assertStored(id,"160","16","144"); assertEquals(1,orders.getDetail(id).getItems().size());
+        orders.pay(id,payment("144",0));
+    }
+    @Test public void pendingScanPaymentStillBlocksChangingOrder() {
+        long id = orders.savePending(form(null,line(1,30,"100",1)));
+        jdbc.update("INSERT INTO salon_pay_record(id,tenant_id,biz_type,biz_id,order_id,channel,settle_type,out_trade_no,amount,status) VALUES(100,1,2,?,?,'wxpay','self_merchant','PRICING-SCAN',100,'pending')",id,id);
+        assertThrows(RuntimeException.class,()->orders.updatePending(id,form(null,line(1,30,"80",1))));
+        assertStored(id,"100","0","100");
+    }
+    @Test public void storePermissionIsCheckedBeforeReadingPricingData() {
+        UserContext.set(LoginUser.builder().userId(8L).tenantId(1L).roles(Set.of("STAFF")).build());
+        RuntimeException error = assertThrows(RuntimeException.class,()->orders.savePending(form(null,line(1,999,"100",1))));
+        assertEquals("无权限在该门店开单",error.getMessage());
+    }
+    @Test public void duplicateAndMismatchedPaymentDoNotAlterMoney() {
+        long id = orders.savePending(form(null,line(1,30,"100",1)));
+        assertThrows(RuntimeException.class,()->orders.pay(id,payment("99",0)));
+        assertEquals(Integer.valueOf(0),jdbc.queryForObject("SELECT status FROM salon_order WHERE id=?",Integer.class,id));
+        orders.pay(id,payment("100",0)); assertThrows(RuntimeException.class,()->orders.pay(id,payment("100",0)));
+        amount("100",orders.getDetail(id).getReceivedAmount()); assertEquals(Integer.valueOf(1),jdbc.queryForObject("SELECT COUNT(*) FROM salon_order_payment WHERE order_id=?",Integer.class,id));
+    }
+    @Test public void completeHistoricSnapshotsFixReadsWithoutRewritingEvidence() {
+        long id = orders.savePending(form(null,line(1,30,"100",1))); orders.pay(id,payment("100",0));
+        jdbc.update("UPDATE salon_order SET item_amount=60,discount_amount=-40 WHERE id=?",id);
+        String before = jdbc.queryForObject("SELECT row_to_json(o)::text FROM salon_order o WHERE id=?",String.class,id);
+        assertPricing(id,"100","0","100");
+        assertEquals(before,jdbc.queryForObject("SELECT row_to_json(o)::text FROM salon_order o WHERE id=?",String.class,id));
+    }
+    @Test public void missingInvalidAndInconsistentHistoryIsFlagged() {
+        for (String mutation : List.of("DELETE FROM salon_order_item WHERE order_id=?", "UPDATE salon_order_item SET discount_rate=-0.5 WHERE order_id=?", "UPDATE salon_order_item SET subtotal=99 WHERE order_id=?", "UPDATE salon_order SET payable_amount=99 WHERE id=?")) {
+            long id = orders.savePending(form(null,line(1,30,"100",1))); jdbc.update(mutation,id);
+            assertTrue(orders.getDetail(id).getPricingAuditPending());
+            var query = new OrderPageQuery(); query.setPageSize(100);
+            assertTrue(orders.getPage(query).getRecords().stream().filter(row->row.getId()==id).findFirst().orElseThrow().getPricingAuditPending());
+        }
+    }
+    @Test public void tenantIsolationAppliesToHeaderAndSnapshotAggregation() {
+        long id = orders.savePending(form(null,line(1,30,"100",1)));
+        jdbc.update("INSERT INTO salon_order_item(id,tenant_id,order_id,item_type,item_id,item_name,unit_price,price,quantity,discount_rate,subtotal) VALUES(999,2,?,1,30,'他租户异常行',60,800,1,1,800)",id);
+        assertPricing(id,"100","0","100"); login(2);
+        assertThrows(RuntimeException.class,()->orders.getDetail(id)); assertTrue(orders.getPage(new OrderPageQuery()).getRecords().isEmpty());
+    }
+    @Test public void zeroHistoricDiscountStillMeansNoDiscountAndInvalidLevelIsRejected() {
+        jdbc.update("UPDATE salon_member_level SET service_discount=0 WHERE id=20");
+        long id = orders.savePending(form(10L,line(1,30,"100",1))); assertStored(id,"100","0","100");
+        for(String invalid:List.of("-0.1","1.1")) {
+            jdbc.update("UPDATE salon_member_level SET service_discount=? WHERE id=20",m(invalid));
+            assertThrows(RuntimeException.class,()->orders.savePending(form(10L,line(1,30,"100",1))));
+        }
+    }
+    @Test public void priceAndLevelValidationRejectExcessPrecisionOrInvalidRanges() {
+        assertThrows(RuntimeException.class,()->orders.savePending(form(null,line(1,30,"1.005",1))));
+        try (var factory = Validation.buildDefaultValidatorFactory()) {
+            var validator = factory.getValidator();
+            assertFalse(validator.validate(form(null,line(1,30,"1.005",1))).isEmpty());
+            MemberLevelForm level = new MemberLevelForm(); level.setName("测试"); level.setLevelNo(1); level.setCardTemplate("auto"); level.setLevelType("REGULAR");
+            for (String invalid : List.of("-0.1","1.01","0.999")) {
+                level.setServiceDiscount(m(invalid)); level.setGoodsDiscount(m(invalid)); assertEquals(2,validator.validate(level).size());
+            }
+            level.setServiceDiscount(m("0")); level.setGoodsDiscount(m("1")); assertTrue(validator.validate(level).isEmpty());
+        }
+    }
+}

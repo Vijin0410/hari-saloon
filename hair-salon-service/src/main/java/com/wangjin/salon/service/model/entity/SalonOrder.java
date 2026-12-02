@@ -29,9 +29,9 @@ public class SalonOrder extends BaseTenantEntity<Long> {
     private String orderNo;
     /** 会员ID（NULL=散客） */
     private Long memberId;
-    /** 原价合计（明细原单价×数量，未折） */
+    /** 折前金额（明细收银单价×数量，未扣等级折扣） */
     private BigDecimal itemAmount;
-    /** 优惠总额（会员等级折扣减免=原价合计-折后合计） */
+    /** 等级折扣优惠（折前金额-折后应付，不含手工调价差额） */
     private BigDecimal discountAmount;
     /** 应收金额（折后-积分抵扣前） */
     private BigDecimal payableAmount;

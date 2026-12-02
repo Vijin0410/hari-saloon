@@ -8,6 +8,13 @@ const rateOptional = z
   .union([z.literal(''), z.string().trim().regex(/^\d{1,9}(\.\d{0,2})?$/, '请输入有效数字')])
   .optional();
 
+function discountOptional(label: string) {
+  return z.string().trim().optional()
+    .refine((value) => !value || Number(value) >= 0, `${label}不能为负数`)
+    .refine((value) => !value || Number(value) <= 1, `${label}不能超过1`)
+    .refine((value) => !value || /^\d(\.\d{1,2})?$/.test(value), `${label}最多两位小数`);
+}
+
 /** 整数（必填） */
 const intRequired = z
   .string()
@@ -29,8 +36,8 @@ export const memberLevelFormSchema = z.object({
   name: z.string().trim().min(1, '等级名称不能为空'),
   levelNo: intRequired,
   cardImage: z.string().trim().max(255, '卡面贴图对象键不能超过255个字符').nullable().optional(),
-  serviceDiscount: rateOptional,
-  goodsDiscount: rateOptional,
+  serviceDiscount: discountOptional('服务折扣'),
+  goodsDiscount: discountOptional('商品折扣'),
   pointRate: rateOptional,
   rechargeGiftRate: rateOptional,
   upgradeThreshold: rateOptional,

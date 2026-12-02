@@ -27,9 +27,9 @@ public class SalonOrderItem extends BaseTenantEntity<Long> {
     private Long itemId;
     /** 名称快照（下单时） */
     private String itemName;
-    /** 原单价（服务=会员价或标准价，商品=销售价） */
+    /** 下单时默认基准单价（服务可能为会员价，商品为销售价） */
     private BigDecimal unitPrice;
-    /** 实际单价（收银可改价） */
+    /** 收银确认的等级折扣前单价（可与基准单价不同） */
     private BigDecimal price;
     /** 数量 */
     private Integer quantity;

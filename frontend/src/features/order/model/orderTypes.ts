@@ -9,8 +9,12 @@ export interface OrderPageVO {
   memberId?: EntityId;
   memberName?: string;
   memberPhone?: string;
+  /** 折前金额（明细收银单价合计） */
   itemAmount: number;
+  /** 等级折扣优惠，不含手工调价差额 */
   discountAmount: number;
+  /** 历史明细快照缺失、非法或与订单头不一致时为 true */
+  pricingAuditPending?: boolean;
   payableAmount: number;
   pointDeductAmount: number;
   receivedAmount: number;

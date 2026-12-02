@@ -156,15 +156,24 @@ export function OrderDetailDrawer({
             value={formatCurrency(detail.receivedAmount)}
             extra={statusBadge(detail.status, detail.status_text)}
           />
+          {detail.pricingAuditPending ? (
+            <p role="alert" className="rounded-md bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+              历史金额待核对：明细快照缺失、非法或与订单头不一致，暂不展示折前金额和等级折扣优惠。
+            </p>
+          ) : null}
           <Card title="金额明细">
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-md bg-stone-50 p-3 dark:bg-zinc-900">
-                <div className="text-xs text-zinc-500 dark:text-zinc-400">原价合计</div>
-                <div className="mt-1 text-lg font-semibold">{formatCurrency(detail.itemAmount)}</div>
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">折前金额</div>
+                <div className="mt-1 text-lg font-semibold">{detail.pricingAuditPending ? '待核对' : formatCurrency(detail.itemAmount)}</div>
               </div>
               <div className="rounded-md bg-stone-50 p-3 dark:bg-zinc-900">
-                <div className="text-xs text-zinc-500 dark:text-zinc-400">会员折扣优惠</div>
-                <div className="mt-1 text-lg font-semibold">{formatCurrency(detail.discountAmount)}</div>
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">等级折扣优惠</div>
+                <div className="mt-1 text-lg font-semibold">{detail.pricingAuditPending ? '待核对' : formatCurrency(detail.discountAmount)}</div>
+              </div>
+              <div className="rounded-md bg-stone-50 p-3 dark:bg-zinc-900">
+                <div className="text-xs text-zinc-500 dark:text-zinc-400">折后应付</div>
+                <div className="mt-1 text-lg font-semibold">{formatCurrency(detail.payableAmount)}</div>
               </div>
               {detail.pointDeductAmount > 0 ? (
               <div className="rounded-md bg-stone-50 p-3 dark:bg-zinc-900">
@@ -210,11 +219,16 @@ export function OrderDetailDrawer({
                       <span className="font-medium">{item.itemName}</span>
                     </div>
                     <div className="mt-1 text-xs text-zinc-500">
-                      {formatCurrency(item.price)} × {item.quantity}
-                      {item.discountRate != null && item.discountRate < 1 ? ` · ${(item.discountRate * 10).toFixed(1)}折` : ''}
+                      基准价 {formatCurrency(item.unitPrice)} · 收银价 {formatCurrency(item.price)} × {item.quantity}
+                      {item.discountRate > 0 && item.discountRate < 1 ? ` · 等级${(item.discountRate * 10).toFixed(1)}折` : ''}
                       {item.staffName ? ` · ${item.staffName}` : ''}
                       {item.assistantName ? ` / ${item.assistantName}` : ''}
                     </div>
+                    {item.price !== item.unitPrice ? (
+                      <p className="mt-1 text-xs text-zinc-500">
+                        手工调价合计 {item.price > item.unitPrice ? '+' : ''}{formatCurrency((item.price - item.unitPrice) * item.quantity)}（已含在收银价中）
+                      </p>
+                    ) : null}
                   </div>
                   <span className="font-semibold">{formatCurrency(item.subtotal)}</span>
                 </div>

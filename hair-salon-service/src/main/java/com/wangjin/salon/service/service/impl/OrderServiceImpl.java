@@ -193,9 +193,10 @@ public class OrderServiceImpl implements OrderService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long savePending(OrderSaveForm form) {
-        SalonOrder order = buildOrder(form);
+        List<SalonOrderItem> items = buildItems(form);
+        SalonOrder order = buildOrder(form, items);
         orderMapper.insert(order);
-        insertItems(order.getId(), buildItems(form, order.getMemberId()));
+        insertItems(order.getId(), items);
         return order.getId();
     }
 
@@ -215,11 +216,12 @@ public class OrderServiceImpl implements OrderService {
         if (paying != null && paying > 0) {
             throw new BizException("订单扫码支付进行中，请先取消支付再修改");
         }
-        SalonOrder order = buildOrder(form);
+        List<SalonOrderItem> items = buildItems(form);
+        SalonOrder order = buildOrder(form, items);
         order.setId(id);
         orderMapper.updateById(order);
         orderItemMapper.delete(Wrappers.<SalonOrderItem>lambdaQuery().eq(SalonOrderItem::getOrderId, id));
-        insertItems(id, buildItems(form, order.getMemberId()));
+        insertItems(id, items);
         return true;
     }
 
@@ -537,19 +539,15 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /** 构建订单头：金额由明细推导（服务端计算，不信前端金额） */
-    private SalonOrder buildOrder(OrderSaveForm form) {
-        storePermissionService.assertStoreAccessible(form.getStoreId(), "无权限在该门店开单");
-        SalonMember member = form.getMemberId() == null ? null : memberMapper.selectById(form.getMemberId());
-        if (form.getMemberId() != null) {
-            Assert.notNull(member, "会员不存在");
-        }
-        List<SalonOrderItem> items = buildItems(form, form.getMemberId());
+    private SalonOrder buildOrder(OrderSaveForm form, List<SalonOrderItem> items) {
         BigDecimal itemAmount = BigDecimal.ZERO;
         BigDecimal subtotalTotal = BigDecimal.ZERO;
         for (SalonOrderItem item : items) {
-            itemAmount = itemAmount.add(item.getUnitPrice().multiply(BigDecimal.valueOf(item.getQuantity())));
+            itemAmount = itemAmount.add(item.getPrice().multiply(BigDecimal.valueOf(item.getQuantity())));
             subtotalTotal = subtotalTotal.add(item.getSubtotal());
         }
+        itemAmount = itemAmount.setScale(2, RoundingMode.UNNECESSARY);
+        subtotalTotal = subtotalTotal.setScale(2, RoundingMode.UNNECESSARY);
         SalonOrder order = new SalonOrder();
         order.setStoreId(form.getStoreId());
         order.setOrderNo("SO" + DateUtil.format(new java.util.Date(), "yyMMddHHmmss") + RandomUtil.randomNumbers(3));
@@ -563,15 +561,26 @@ public class OrderServiceImpl implements OrderService {
     }
 
     /** 构建明细行：服务/商品快照 + 会员价 + 会员等级折扣（discountable=0 不折） */
-    private List<SalonOrderItem> buildItems(OrderSaveForm form, Long memberId) {
-        SalonMember member = memberId == null ? null : memberMapper.selectById(memberId);
+    private List<SalonOrderItem> buildItems(OrderSaveForm form) {
+        storePermissionService.assertStoreAccessible(form.getStoreId(), "无权限在该门店开单");
+        SalonMember member = form.getMemberId() == null ? null : memberMapper.selectById(form.getMemberId());
+        if (form.getMemberId() != null) {
+            Assert.notNull(member, "会员不存在");
+        }
         SalonMemberLevel level = member == null || member.getLevelId() == null ? null : levelMapper.selectById(member.getLevelId());
         List<SalonOrderItem> result = new ArrayList<>(form.getItems().size());
         for (OrderSaveForm.OrderItemForm itemForm : form.getItems()) {
+            if (itemForm.getPrice().signum() < 0) {
+                throw new BizException("单价不能为负");
+            }
+            if (itemForm.getPrice().scale() > 2) {
+                throw new BizException("单价最多保留两位小数");
+            }
+            BigDecimal price = itemForm.getPrice().setScale(2, RoundingMode.UNNECESSARY);
             SalonOrderItem item = new SalonOrderItem();
             item.setItemType(itemForm.getItemType());
             item.setItemId(itemForm.getItemId());
-            item.setPrice(itemForm.getPrice());
+            item.setPrice(price);
             item.setQuantity(itemForm.getQuantity());
             item.setStaffId(itemForm.getStaffId());
             item.setAssistantId(itemForm.getAssistantId());
@@ -599,7 +608,7 @@ public class OrderServiceImpl implements OrderService {
                 throw new BizException("非法明细类型");
             }
             item.setDiscountRate(rate);
-            item.setSubtotal(itemForm.getPrice()
+            item.setSubtotal(price
                     .multiply(BigDecimal.valueOf(itemForm.getQuantity()))
                     .multiply(rate)
                     .setScale(2, RoundingMode.HALF_UP));
@@ -612,7 +621,14 @@ public class OrderServiceImpl implements OrderService {
         if (discountable == null || discountable != 1 || levelDiscount == null) {
             return BigDecimal.ONE;
         }
-        return levelDiscount.compareTo(BigDecimal.ZERO) > 0 ? levelDiscount : BigDecimal.ONE;
+        if (levelDiscount.signum() == 0) {
+            // 历史配置中的0按既有规则表示不参与折扣，不能变成免费。
+            return BigDecimal.ONE;
+        }
+        if (levelDiscount.signum() < 0 || levelDiscount.compareTo(BigDecimal.ONE) > 0) {
+            throw new BizException("会员等级折扣必须在0到1之间");
+        }
+        return levelDiscount;
     }
 
     /** 余额支付：按充值批次当前本金/赠送构成比例核销，并保存可逆分配明细。 */

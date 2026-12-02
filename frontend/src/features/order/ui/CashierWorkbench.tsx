@@ -30,9 +30,12 @@ import type { OrderStaffOption } from '@/features/order/model/orderTypes';
 import { formatCurrency } from '@/shared/lib/format';
 import { useAuthStore } from '@/store/useAuthStore';
 import { OrderPayDialog } from './OrderPayDialog';
-
-/** 金额输入中间态正则 */
-const DECIMAL_RE = /^\d{1,9}(\.\d{0,2})?$/;
+import { orderPriceSchema } from '@/features/order/model/orderSchemas';
+import {
+  calculateOrderTotals,
+  lineSubtotal,
+  MONEY_TEXT_RE,
+} from '@/features/order/model/orderPricing';
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -192,27 +195,43 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
     [member, levels],
   );
 
+  const invalidLevelRate = cart.some((item) => {
+    const rate = item.itemType === 1 ? level?.serviceDiscount : level?.goodsDiscount;
+    return item.discountable === 1 && rate != null && (rate < 0 || rate > 1);
+  });
+  const pricingReady = !invalidLevelRate && cart.every((item) => orderPriceSchema.safeParse(item.price).success);
+  const pricingNotice = invalidLevelRate ? '会员等级折扣必须在0到1之间，请先核对等级配置' : '';
+
   const rowRate = useCallback(
     (item: CartItem): number => {
       if (item.discountable !== 1 || !level) {
         return 1;
       }
       const discount = item.itemType === 1 ? level.serviceDiscount : level.goodsDiscount;
-      return discount != null && discount > 0 ? discount : 1;
+      return discount != null && discount > 0 && discount <= 1 ? discount : 1;
     },
     [level],
   );
 
   const subtotalOf = useCallback(
-    (item: CartItem): number => round2((Number(item.price) || 0) * item.quantity * rowRate(item)),
+    (item: CartItem): number => lineSubtotal({
+      price: item.price,
+      quantity: item.quantity,
+      discountRate: rowRate(item),
+    }),
     [rowRate],
   );
 
   const totals = useMemo(() => {
-    const itemAmount = round2(cart.reduce((s, i) => s + i.unitPrice * i.quantity, 0));
-    const payable = round2(cart.reduce((s, i) => s + subtotalOf(i), 0));
-    return { itemAmount, payable, discount: round2(itemAmount - payable) };
-  }, [cart, subtotalOf]);
+    const calculated = calculateOrderTotals(
+      cart.map((item) => ({
+        price: item.price,
+        quantity: item.quantity,
+        discountRate: rowRate(item),
+      })),
+    );
+    return { ...calculated, discount: calculated.discountAmount };
+  }, [cart, rowRate]);
 
   const filteredServices = useMemo(() => {
     const kw = pickKeyword.trim();
@@ -295,6 +314,11 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
   }
 
   function buildPayload(): OrderSavePayload {
+    if (pricingNotice) throw new Error(pricingNotice);
+    const invalidPrice = cart.find((item) => !orderPriceSchema.safeParse(item.price).success);
+    if (invalidPrice) {
+      throw new Error(`“${invalidPrice.name}”的单价最多保留两位小数且不超过9位整数`);
+    }
     return {
       memberId: member?.id ?? null,
       storeId,
@@ -458,7 +482,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
   }
   function openCheckout(): void {
     setStaffValidationShown(true);
-    if (staffReady) setPayOpen(true);
+    if (staffReady && pricingReady) setPayOpen(true);
   }
   const staffNotice = staffError || (staffValidationShown && !staffReady && !staffLoading
     ? `有${assignmentErrors.filter(Boolean).length}条明细需要补齐服务人员或调整助理，可逐项修改或使用“统一服务人员”`
@@ -668,20 +692,20 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
                     </div>
                   </div>
                   <div className="mt-2 grid gap-2 md:grid-cols-4">
-                    <label className="text-xs text-zinc-500">
-                      单价
+                    <Field label="收银单价" error={!orderPriceSchema.safeParse(item.price).success ? '单价不能为空，最多两位小数' : undefined}>
                       <Input
                         className="mt-1"
+                        invalid={!orderPriceSchema.safeParse(item.price).success}
                         inputMode="decimal"
                         onChange={(e) => {
                           const v = e.target.value;
-                          if (v === '' || DECIMAL_RE.test(v)) {
+                          if (v === '' || MONEY_TEXT_RE.test(v)) {
                             updateItem(item.key, { price: v });
                           }
                         }}
                         value={item.price}
                       />
-                    </label>
+                    </Field>
                     <label className="text-xs text-zinc-500">
                       数量
                       <div className="mt-1 flex items-center gap-1">
@@ -743,27 +767,28 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
         <Card title="本单结算" className="hidden xl:block">
           <div className="grid grid-cols-3 gap-3 text-sm">
             <div>
-              <div className="text-xs text-zinc-500">原价合计</div>
+              <div className="text-xs text-zinc-500">折前金额</div>
               <div className="mt-1 text-base font-semibold">
                 {formatCurrency(totals.itemAmount)}
               </div>
             </div>
             <div>
-              <div className="text-xs text-zinc-500">会员折扣</div>
+              <div className="text-xs text-zinc-500">等级折扣优惠</div>
               <div className="mt-1 text-base font-semibold">{formatCurrency(totals.discount)}</div>
             </div>
             <div>
-              <div className="text-xs text-zinc-500">应收</div>
+              <div className="text-xs text-zinc-500">折后应付</div>
               <div className="mt-1 text-lg font-bold text-salon-accent">
                 {formatCurrency(totals.payable)}
               </div>
             </div>
           </div>
+          {pricingNotice ? <p role="alert" className="mt-3 text-xs text-rose-600">{pricingNotice}</p> : null}
           {staffNotice ? <p role="alert" className="mt-3 text-xs text-rose-600">{staffNotice}</p> : null}
           <div className="mt-3 flex flex-wrap justify-end gap-2">
             {batchStaffButton}
             <Button
-              disabled={!canOperate || !storeId || cart.length === 0}
+              disabled={!canOperate || !storeId || cart.length === 0 || !pricingReady}
               loading={pending}
               onClick={() => void handleSavePending()}
               variant="secondary"
@@ -771,7 +796,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
               挂单
             </Button>
             <Button
-              disabled={!hasPermission('biz:order:pay') || !storeId || cart.length === 0 || staffLoading}
+              disabled={!hasPermission('biz:order:pay') || !storeId || cart.length === 0 || staffLoading || !pricingReady}
               onClick={openCheckout}
             >
               结算
@@ -878,17 +903,18 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
       <div className="fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-between gap-3 border-t border-salon-line bg-white/95 px-4 py-3 pb-[max(12px,env(safe-area-inset-bottom))] backdrop-blur xl:hidden dark:border-zinc-800 dark:bg-zinc-950/95">
         <div>
           <p className="text-[11px] text-zinc-500">
-            {cart.reduce((count, item) => count + item.quantity, 0)} 项 · 本单应收
+            {cart.reduce((count, item) => count + item.quantity, 0)} 项 · 折后应付
           </p>
           <p className="mt-0.5 text-xl font-bold tabular-nums text-salon-accent dark:text-violet-300">
             {formatCurrency(totals.payable)}
           </p>
         </div>
+        {pricingNotice ? <p role="alert" className="order-last w-full text-xs text-rose-600">{pricingNotice}</p> : null}
         {staffNotice ? <p role="alert" className="order-last w-full text-xs text-rose-600">{staffNotice}</p> : null}
         <div className="flex flex-wrap gap-2">
           {batchStaffButton}
           <Button
-            disabled={!canOperate || !storeId || cart.length === 0}
+            disabled={!canOperate || !storeId || cart.length === 0 || !pricingReady}
             loading={pending}
             onClick={() => void handleSavePending()}
             variant="secondary"
@@ -896,7 +922,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
             挂单
           </Button>
           <Button
-            disabled={!hasPermission('biz:order:pay') || !storeId || cart.length === 0 || staffLoading}
+            disabled={!hasPermission('biz:order:pay') || !storeId || cart.length === 0 || staffLoading || !pricingReady}
             onClick={openCheckout}
           >
             去结算

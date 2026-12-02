@@ -22,10 +22,12 @@ public class OrderPageVO {
     private String memberName;
     @Schema(description = "会员手机号")
     private String memberPhone;
-    @Schema(description = "原价合计")
+    @Schema(description = "折前金额（明细收银单价合计；历史快照无法确认时不作为真实金额）")
     private BigDecimal itemAmount;
-    @Schema(description = "优惠总额（会员等级折扣）")
+    @Schema(description = "等级折扣优惠（不含手工调价差额；历史快照无法确认时不作为真实优惠）")
     private BigDecimal discountAmount;
+    @Schema(description = "历史金额是否待核对（明细快照缺失、非法或与订单头不一致）")
+    private Boolean pricingAuditPending;
     @Schema(description = "应收金额（折后）")
     private BigDecimal payableAmount;
     @Schema(description = "积分抵扣金额")

@@ -3,9 +3,23 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.wangjin.salon.service.mapper.SalonOrderMapper">
 
+    <!-- PostgreSQL：单次查询内按租户和订单使用现有明细索引聚合，仅修复读取语义，不改写资金事实。 -->
     <sql id="baseSelect">
+        <![CDATA[
         SELECT
-            o.id, o.order_no, o.member_id, o.item_amount, o.discount_amount,
+            o.id, o.order_no, o.member_id,
+            CASE WHEN pricing.line_count > 0
+                       AND pricing.invalid_line_count = 0
+                       AND pricing.derived_payable_amount = COALESCE(o.payable_amount, 0)
+                 THEN pricing.derived_item_amount ELSE o.item_amount END AS item_amount,
+            CASE WHEN pricing.line_count > 0
+                       AND pricing.invalid_line_count = 0
+                       AND pricing.derived_payable_amount = COALESCE(o.payable_amount, 0)
+                 THEN pricing.derived_item_amount - pricing.derived_payable_amount ELSE o.discount_amount END AS discount_amount,
+            CASE WHEN pricing.line_count > 0
+                       AND pricing.invalid_line_count = 0
+                       AND pricing.derived_payable_amount = COALESCE(o.payable_amount, 0)
+                 THEN FALSE ELSE TRUE END AS pricing_audit_pending,
             o.payable_amount, o.point_deduct_amount, o.received_amount, o.change_amount, o.status,
             o.remark, o.create_time, o.paid_time,
             m.name AS member_name, m.phone AS member_phone,
@@ -15,6 +29,29 @@
         FROM salon_order o
         LEFT JOIN salon_member m ON m.id = o.member_id AND m.deleted = 0
         LEFT JOIN salon_store s ON s.id = o.store_id AND s.deleted = 0
+        LEFT JOIN LATERAL (
+            SELECT COUNT(*) AS line_count,
+                   COUNT(*) FILTER (WHERE oi.unit_price IS NULL
+                                      OR oi.unit_price < 0
+                                      OR oi.price IS NULL
+                                      OR oi.price < 0
+                                      OR oi.quantity IS NULL
+                                      OR oi.quantity <= 0
+                                      OR oi.discount_rate IS NULL
+                                      OR oi.discount_rate < 0
+                                      OR oi.discount_rate > 1
+                                      OR oi.subtotal IS NULL
+                                      OR oi.subtotal != ROUND(oi.price * oi.quantity *
+                                          CASE WHEN oi.discount_rate = 0 THEN 1 ELSE oi.discount_rate END, 2)
+                                      OR (o.member_id IS NULL AND oi.discount_rate NOT IN (0, 1))) AS invalid_line_count,
+                   COALESCE(SUM(ROUND(oi.price * oi.quantity, 2)), 0) AS derived_item_amount,
+                   COALESCE(SUM(oi.subtotal), 0) AS derived_payable_amount
+            FROM salon_order_item oi
+            WHERE oi.order_id = o.id
+              AND oi.tenant_id = o.tenant_id
+              AND oi.deleted = 0
+        ) pricing ON TRUE
+        ]]>
     </sql>
 
     <select id="getOrderPage" resultType="com.wangjin.salon.service.model.vo.OrderPageVO">

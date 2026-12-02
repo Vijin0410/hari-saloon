@@ -319,7 +319,7 @@ function MemberLevelFormDialog({
               )}
             />
           </Field>
-          <Field error={errors.serviceDiscount?.message} label="服务折扣(0-1)" hint="0.9 表示 9 折">
+          <Field error={errors.serviceDiscount?.message} label="服务折扣(0-1)" hint="0.9 表示 9 折；0 或留空表示不打折">
             <Controller
               control={control}
               name="serviceDiscount"
@@ -340,7 +340,7 @@ function MemberLevelFormDialog({
               )}
             />
           </Field>
-          <Field error={errors.goodsDiscount?.message} label="商品折扣(0-1)" hint="0.9 表示 9 折">
+          <Field error={errors.goodsDiscount?.message} label="商品折扣(0-1)" hint="0.9 表示 9 折；0 或留空表示不打折">
             <Controller
               control={control}
               name="goodsDiscount"

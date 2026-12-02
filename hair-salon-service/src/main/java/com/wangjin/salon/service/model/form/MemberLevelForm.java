@@ -5,6 +5,9 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -39,9 +42,15 @@ public class MemberLevelForm {
     private String levelType;
 
     @Schema(description = "服务折扣（0.00-1.00，1=不打折，NULL=不参与折扣）")
+    @DecimalMin(value = "0", message = "服务折扣不能为负数")
+    @DecimalMax(value = "1", message = "服务折扣不能超过1")
+    @Digits(integer = 1, fraction = 2, message = "服务折扣最多两位小数")
     private BigDecimal serviceDiscount;
 
     @Schema(description = "商品折扣（0.00-1.00，1=不打折，NULL=不参与折扣）")
+    @DecimalMin(value = "0", message = "商品折扣不能为负数")
+    @DecimalMax(value = "1", message = "商品折扣不能超过1")
+    @Digits(integer = 1, fraction = 2, message = "商品折扣最多两位小数")
     private BigDecimal goodsDiscount;
 
     @Schema(description = "积分倍率（1.00=正常，1.50=1.5倍）")

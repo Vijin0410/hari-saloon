@@ -3,6 +3,7 @@ package com.wangjin.salon.service.model.form;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -51,6 +52,7 @@ public class OrderSaveForm {
         @Schema(description = "实际单价（收银可改价）")
         @NotNull(message = "单价不能为空")
         @DecimalMin(value = "0", message = "单价不能为负")
+        @Digits(integer = 9, fraction = 2, message = "单价最多保留两位小数且不超过9位整数")
         private BigDecimal price;
 
         @Schema(description = "数量")

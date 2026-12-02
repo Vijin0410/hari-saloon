@@ -1,5 +1,15 @@
 # 项目上下文记忆
 
+## 收银金额口径与历史读模型（2026-12-02）
+
+> 最近更新：2026-12-02。本轮代码和回归已完成，现有业务进程未重启；完整证据见 `docs/order-pricing-audit-and-refactor.md` 第7节。
+
+- `OrderServiceImpl` 保存/修改挂单仅构建一次明细：`itemAmount=Σ(price×quantity)` 为“折前金额”，`discountAmount=itemAmount-Σsubtotal` 仅为“等级折扣优惠”；`unitPrice` 是下单默认基准价，可能已是会员价，手工调价不再混入等级优惠。
+- 分页/详情共用 `SalonOrderMapper.xml` 只读聚合，按租户+订单核验行快照及行头金额；有效时派生新折前额/等级优惠，异常时 `pricingAuditPending=true`，前端显示待核对。历史数据库头、支付、批次、退款及已结快照不回写。
+- 前端 `features/order/model/orderPricing.ts` 统一整数分与逐行HALF_UP；单价zod及后端限制两位小数；等级服务/商品折扣限制0到1，历史0保持不折，非法配置阻止新开单结算。会员价叠等级折扣、积分、退款及劳动提成规则不变。
+- 字段说明汇总 `schema.sql`；存量COMMENT脚本 `sql/migrate-order-pricing-meaning.sql` 未在业务库自动执行。新应用展示须后端/前端同时更新。
+- 回归：全量服务端135项（真实数据库104项）通过；最终补充后计价集成15项复验通过；前端29项、build/lint、种子同步及差异检查通过。原实现与新实现的结算/财报/积分/提成资金指纹一致；三笔原反馈订单新读模型均返回100/0/100/100。
+
 ## 部署初始化与租户角色模板（2026-11-27）
 
 > 最近更新：2026-11-27。生产新库只执行 boot 资源目录的 `schema.sql → init_data.sql`；开发空库执行 `schema.sql → data.sql`。已汇总充值活动版本、储值批次、绩效、支付对账及补偿任务的全部结构与菜单。

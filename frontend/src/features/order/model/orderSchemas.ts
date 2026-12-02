@@ -6,6 +6,10 @@ const optionalMoney = z
   .string()
   .refine((v) => v === '' || /^\d{1,9}(\.\d{1,2})?$/.test(v), '金额格式不正确（最多两位小数）');
 
+export const orderPriceSchema = z.string()
+  .min(1, '单价不能为空')
+  .regex(/^\d{1,9}(\.\d{1,2})?$/, '单价最多保留两位小数且不超过9位整数');
+
 export function createOrderPaySchema(context: SettlementContext) {
   return z
     .object({

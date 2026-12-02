@@ -103,8 +103,16 @@ export function OrderRecords({ refreshKey }: { refreshKey: number }) {
     },
     { title: '会员', render: (r) => r.memberName ?? '散客' },
     { title: '手机号', render: (r) => r.memberPhone ?? '暂无' },
-    { title: '原价', align: 'right', render: (r) => formatCurrency(r.itemAmount) },
-    { title: '优惠', align: 'right', render: (r) => formatCurrency(r.discountAmount) },
+    {
+      title: '折前金额',
+      align: 'right',
+      render: (r) => r.pricingAuditPending ? '待核对' : formatCurrency(r.itemAmount),
+    },
+    {
+      title: '等级折扣优惠',
+      align: 'right',
+      render: (r) => r.pricingAuditPending ? '待核对' : formatCurrency(r.discountAmount),
+    },
     { title: '实收', align: 'right', render: (r) => formatCurrency(r.receivedAmount) },
     { title: '状态', render: (r) => statusBadge(r.status, r.status_text) },
     { title: '门店', render: (r) => r.storeName ?? '暂无' },

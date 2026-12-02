@@ -26,6 +26,8 @@ export interface OrderPageVO {
   storeName?: string;
   remark?: string;
   createTime?: string;
+  /** 散客挂单开单3小时后的过期时间，会员挂单为空 */
+  guestPendingExpireTime?: string;
   paidTime?: string;
 }
 

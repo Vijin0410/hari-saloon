@@ -22,6 +22,8 @@
                  THEN FALSE ELSE TRUE END AS pricing_audit_pending,
             o.payable_amount, o.point_deduct_amount, o.received_amount, o.change_amount, o.status,
             o.remark, o.create_time, o.paid_time,
+            CASE WHEN o.status = 0 AND o.member_id IS NULL
+                 THEN o.create_time + INTERVAL '3 hours' END AS guest_pending_expire_time,
             m.name AS member_name, m.phone AS member_phone,
             s.name AS store_name,
             (SELECT COALESCE(SUM(r.refund_amount), 0) FROM salon_refund_order r
@@ -58,6 +60,10 @@
         <include refid="baseSelect"/>
         <where>
             o.deleted = 0
+            AND (o.status != 0 OR o.member_id IS NOT NULL OR o.create_time &gt; #{q.guestPendingSince})
+            <if test="q.guestOnly == true">
+                AND o.member_id IS NULL
+            </if>
             <if test="q.creatorId != null">
                 AND o.create_by = #{q.creatorId}
             </if>
@@ -116,11 +122,39 @@
                 </choose>
             </if>
         </where>
-        ORDER BY o.create_time DESC
+        ORDER BY o.create_time DESC, o.id DESC
     </select>
 
     <select id="getOrderById" resultType="com.wangjin.salon.service.model.vo.OrderPageVO">
         <include refid="baseSelect"/>
         WHERE o.deleted = 0 AND o.id = #{id}
     </select>
+
+    <!-- PostgreSQL：排序分页放内层，避免租户SQL解析器把FOR UPDATE移到ORDER BY之前。 -->
+    <select id="lockExpiredGuestPending" resultType="com.wangjin.salon.service.model.entity.SalonOrder">
+        SELECT o.id FROM salon_order o
+        WHERE o.id IN (
+            SELECT candidate.id FROM salon_order candidate
+            WHERE candidate.deleted = 0 AND candidate.status = 0 AND candidate.member_id IS NULL
+              AND candidate.create_time &lt;= #{cutoff} AND candidate.id &gt; #{afterId}
+            ORDER BY candidate.id LIMIT 100
+        )
+        FOR UPDATE SKIP LOCKED
+    </select>
+
+    <update id="expireGuestPending">
+        UPDATE salon_order
+        SET status = 4, update_time = CURRENT_TIMESTAMP, update_by = 0,
+            remark = CASE WHEN CHAR_LENGTH(CONCAT_WS(CHR(10), NULLIF(remark, ''), '散客挂单超过3小时自动过期')) &lt;= 255
+                          THEN CONCAT_WS(CHR(10), NULLIF(remark, ''), '散客挂单超过3小时自动过期')
+                          ELSE remark END
+        WHERE deleted = 0 AND status = 0 AND member_id IS NULL AND create_time &lt;= #{cutoff}
+          AND id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND NOT EXISTS (
+              SELECT 1 FROM salon_pay_record p
+              WHERE p.tenant_id = salon_order.tenant_id AND p.biz_type = 2
+                AND p.biz_id = salon_order.id AND p.deleted = 0 AND p.status IN ('pending', 'paid')
+          )
+    </update>
 </mapper>

@@ -25,12 +25,14 @@ import { Input } from '@/shared/ui/Input';
 import { Select } from '@/shared/ui/Select';
 import { Field } from '@/shared/ui/Field';
 import { OrderStaffBatchDialog } from './OrderStaffBatchDialog';
-import { assignStaff, defaultStaffAssignment, staffAssignmentError } from '@/features/order/model/orderStaff';
+import { assignStaff, defaultStaffAssignment, pendingStaffAssignment, staffAssignmentError } from '@/features/order/model/orderStaff';
 import type { OrderStaffOption } from '@/features/order/model/orderTypes';
 import { formatCurrency } from '@/shared/lib/format';
 import { useAuthStore } from '@/store/useAuthStore';
 import { OrderPayDialog } from './OrderPayDialog';
+import { CashierPendingOrders } from './CashierPendingOrders';
 import { orderPriceSchema } from '@/features/order/model/orderSchemas';
+import { isPendingExpired } from '@/features/order/model/orderPending';
 import {
   calculateOrderTotals,
   lineSubtotal,
@@ -105,11 +107,12 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
   const [pickKeyword, setPickKeyword] = useState('');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
+  const [newOrderOpen, setNewOrderOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [staffBatchOpen, setStaffBatchOpen] = useState(false);
   const [staffValidationShown, setStaffValidationShown] = useState(false);
   const [pending, setPending] = useState(false);
-  const [pendingOrders, setPendingOrders] = useState<OrderPageVO[]>([]);
+  const [pendingRevision, setPendingRevision] = useState(0);
   const [cancelOrder, setCancelOrder] = useState<OrderPageVO | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [orderLoading, setOrderLoading] = useState(false);
@@ -251,18 +254,9 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
     );
   }, [pickKeyword, pickCategory, goodsList]);
 
-  const loadPending = useCallback(async () => {
-    try {
-      const data = await orderApi.list({ pageNum: 1, pageSize: 10, status: 0 });
-      setPendingOrders(data.list ?? []);
-    } catch {
-      setPendingOrders([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    void loadPending();
-  }, [loadPending]);
+  function refreshPending(): void {
+    setPendingRevision((value) => value + 1);
+  }
 
   function addItem(itemType: number, opt: ServiceItemOption | GoodsOption): void {
     if (staffLoading || staffError) return;
@@ -290,6 +284,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
 
   /** 选中/移除会员后，服务行默认单价按 会员价/标准价 刷新 */
   function applyMember(next: MemberPageVO | null): void {
+    setOrderError('');
     setMember(next);
     setMemberKeyword('');
     setMemberResults([]);
@@ -338,6 +333,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
       return;
     }
     setPending(true);
+    setOrderError('');
     try {
       if (editingOrderId) {
         await orderApi.update(editingOrderId, buildPayload());
@@ -346,10 +342,12 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
       }
       setCart([]);
       setStaffValidationShown(false);
-      setMember(null);
       setEditingOrderId(null);
       onOrderChanged();
-      await loadPending();
+      refreshPending();
+    } catch (cause: unknown) {
+      setOrderError(cause instanceof Error ? cause.message : '保存挂单失败，请重试');
+      refreshPending();
     } finally {
       setPending(false);
     }
@@ -373,7 +371,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
     setMember(null);
     setEditingOrderId(null);
     onOrderChanged();
-    await loadPending();
+    refreshPending();
   }
 
   /** 扫码收款前置：落单（改挂单/新开单）+ 预下单出码，结算由回调驱动 */
@@ -398,7 +396,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
     setMember(null);
     setEditingOrderId(null);
     onOrderChanged();
-    await loadPending();
+    refreshPending();
   }
 
   /** 取单回填：行是否可折从已加载的服务/商品里找回（与后端 buildItems 同源；找不到兜底 1） */
@@ -410,17 +408,21 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
     return opt?.discountable ?? 1;
   }
 
-  /** 取单：回填会员与明细 */
+  /** 取单：保留当前收银门店，跨店清空人员；保存或发起结算时才更新订单归属。 */
   async function loadOrder(id: string): Promise<void> {
-    if (orderLoading || cancelling) return;
+    if (orderLoading || cancelling || !storeId) return;
     setOrderLoading(true);
     setOrderError('');
     try {
       const detail = await orderApi.detail(id);
+      if (detail.status !== 0) throw new Error('该订单已不在挂单中，请刷新后重试');
+      if (isPendingExpired(detail, Date.now())) {
+        refreshPending();
+        throw new Error('散客挂单已超过3小时并过期，请重新开单');
+      }
       const nextMember = detail.memberId ? await memberApi.detail(detail.memberId) : null;
       setEditingOrderId(String(detail.id));
-      setStaffValidationShown(false);
-      setStoreId(String(detail.storeId ?? ''));
+      setStaffValidationShown(String(detail.storeId ?? '') !== storeId);
       setMember(nextMember);
       setCart(
         (detail.items ?? []).map((i) => ({
@@ -432,11 +434,10 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
           price: String(i.price),
           quantity: i.quantity,
           discountable: discountableOf(i.itemType, String(i.itemId)),
-          staffId: i.staffId != null ? String(i.staffId) : '',
-          assistantId: i.assistantId != null ? String(i.assistantId) : '',
+          ...pendingStaffAssignment(i, detail.storeId, storeId),
         })),
       );
-      await loadPending();
+      refreshPending();
     } catch (error: unknown) {
       setOrderError(error instanceof Error ? error.message : '取单失败，请重试');
     } finally {
@@ -458,7 +459,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
       }
       setCancelOrder(null);
       onOrderChanged();
-      await loadPending();
+      refreshPending();
     } catch (error: unknown) {
       setOrderError(error instanceof Error ? error.message : '取消挂单失败，请重试');
       setCancelOrder(null);
@@ -496,8 +497,11 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
     <div className="grid items-start gap-4 pb-24 md:grid-cols-[230px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)_300px] xl:pb-0">
       {/* 左栏：会员 + 门店 */}
       <div className="order-1 space-y-4 md:row-span-2 xl:row-span-1">
-        <Card title="开单门店">
-          <Select onChange={(e) => setStoreId(e.target.value)} value={storeId}>
+        <Card title="收银门店">
+          <Select disabled={orderLoading || cancelling || pending} onChange={(e) => {
+            setStoreId(e.target.value);
+            setOrderError('');
+          }} value={storeId}>
             {stores.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -519,6 +523,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
                   </div>
                 </div>
                 <Button
+                  disabled={orderLoading || cancelling || pending}
                   icon={<X className="size-4" />}
                   onClick={() => applyMember(null)}
                   size="sm"
@@ -579,6 +584,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
                     <button
                       className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-stone-50 dark:hover:bg-zinc-900"
                       key={String(m.id)}
+                      disabled={orderLoading || cancelling || pending}
                       onClick={() => applyMember(m)}
                       type="button"
                     >
@@ -597,62 +603,21 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
           )}
         </Card>
 
-        {/* 挂单列表：点击取单继续结算 */}
-        <Card title={`挂单（${pendingOrders.length}）`}>
-          {orderError ? (
-            <p role="alert" className="mb-2 text-xs text-rose-500">
-              {orderError}
-            </p>
-          ) : null}
-          {pendingOrders.length === 0 ? (
-            <div className="py-2 text-center text-xs text-zinc-400">暂无挂单</div>
-          ) : (
-            <div className="space-y-2">
-              {pendingOrders.map((o) => (
-                <div
-                  className="rounded-md border border-salon-line p-2 text-sm dark:border-zinc-800"
-                  key={String(o.id)}
-                >
-                  <button
-                    className="flex w-full items-center justify-between text-left hover:text-salon-accent disabled:opacity-50"
-                    disabled={orderLoading || cancelling || pending}
-                    onClick={() => void loadOrder(String(o.id))}
-                    type="button"
-                  >
-                    <div className="min-w-0">
-                      <div className="truncate font-medium">{o.orderNo}</div>
-                      <div className="text-xs text-zinc-500">
-                        {o.memberName ?? '散客'} · {o.createTime ?? ''}
-                      </div>
-                    </div>
-                    <span className="ml-2 shrink-0 font-semibold">
-                      {formatCurrency(o.payableAmount ?? 0)}
-                    </span>
-                  </button>
-                  {hasPermission('biz:order:cancel') ? (
-                    <div className="mt-2 flex justify-end">
-                      <Button
-                        disabled={orderLoading || cancelling || pending}
-                        icon={<Trash2 className="size-3.5" />}
-                        onClick={() => setCancelOrder(o)}
-                        size="sm"
-                        variant="danger"
-                      >
-                        取消挂单
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-              ))}
-            </div>
-          )}
-        </Card>
+        <CashierPendingOrders storeId={storeId} member={member} revision={pendingRevision}
+          disabled={orderLoading || cancelling || pending} error={orderError} onLoad={loadOrder}
+          onCancel={hasPermission('biz:order:cancel') ? setCancelOrder : undefined} />
       </div>
 
       {/* 中栏：消费明细 */}
       <div className="order-3 space-y-4 md:col-start-2 xl:order-2 xl:col-start-auto">
         <Card
-          extra={editingOrderId ? <Badge tone="info">编辑挂单中</Badge> : undefined}
+          extra={editingOrderId ? (
+            <div className="flex items-center gap-2">
+              <Badge tone="info">编辑挂单中</Badge>
+              <Button size="sm" variant="secondary" disabled={orderLoading || cancelling || pending}
+                onClick={() => setNewOrderOpen(true)}>重新开单</Button>
+            </div>
+          ) : undefined}
           title={`消费明细（${cart.length} 项）`}
         >
           {cart.length === 0 ? (
@@ -929,6 +894,24 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
           </Button>
         </div>
       </div>
+      <ConfirmDialog
+        open={newOrderOpen}
+        title="重新开单"
+        description="结束当前挂单编辑并清空消费明细，尚未保存的修改会丢弃。原挂单仍按原状态保留。"
+        confirmLabel="重新开单"
+        onCancel={() => setNewOrderOpen(false)}
+        onConfirm={() => {
+          setNewOrderOpen(false);
+          setEditingOrderId(null);
+          setCart([]);
+          setMember(null);
+          setMemberKeyword('');
+          setMemberResults([]);
+          setStaffValidationShown(false);
+          setOrderError('');
+          refreshPending();
+        }}
+      />
       <OrderPayDialog
         member={member}
         onClose={() => setPayOpen(false)}

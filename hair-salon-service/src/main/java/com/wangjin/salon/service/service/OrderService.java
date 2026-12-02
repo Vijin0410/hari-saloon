@@ -5,6 +5,7 @@ import com.wangjin.salon.service.model.entity.SalonOrder;
 import com.wangjin.salon.service.model.form.OrderPayForm;
 import com.wangjin.salon.service.model.form.OrderSaveForm;
 import com.wangjin.salon.service.model.query.OrderPageQuery;
+import com.wangjin.salon.service.model.query.OrderPendingPageQuery;
 import com.wangjin.salon.service.model.vo.OrderDetailVO;
 import com.wangjin.salon.service.model.vo.OrderPageVO;
 import com.wangjin.salon.service.model.vo.OrderPayStatusVO;
@@ -13,6 +14,9 @@ import com.wangjin.salon.service.model.vo.OrderPrepayVO;
 public interface OrderService {
 
     Page<OrderPageVO> getPage(OrderPageQuery query);
+
+    /** 收银挂单池：本店有效散客挂单，或选中会员在有权限门店的挂单。 */
+    Page<OrderPageVO> getPendingPage(OrderPendingPageQuery query);
 
     OrderDetailVO getDetail(Long id);
 

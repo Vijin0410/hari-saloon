@@ -29,6 +29,10 @@ export const orderApi = {
   list(params: OrderPageQuery): Promise<PageData<OrderPageVO>> {
     return get<PageData<OrderPageVO>>('/v1/orders/page', { params });
   },
+  /** 未选会员只查本店散客；选中会员查询其跨授权门店挂单。 */
+  pending(params: { storeId: EntityId; memberId?: EntityId; pageNum: number; pageSize: number }): Promise<PageData<OrderPageVO>> {
+    return get<PageData<OrderPageVO>>('/v1/orders/pending/page', { params });
+  },
   detail(id: EntityId): Promise<OrderDetailVO> {
     return get<OrderDetailVO>(`/v1/orders/${id}/detail`);
   },

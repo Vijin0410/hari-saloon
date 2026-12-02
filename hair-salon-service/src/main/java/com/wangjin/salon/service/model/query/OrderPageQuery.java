@@ -26,6 +26,10 @@ public class OrderPageQuery extends BasePageQuery {
     private Long serviceStaffId;
     @Schema(description = "会员ID")
     private Long memberId;
+    @Schema(description = "仅查询散客订单")
+    private Boolean guestOnly;
+    @Schema(hidden = true, description = "散客挂单有效起始时间（服务端覆盖，开单超过3小时失效）")
+    private LocalDateTime guestPendingSince;
     @Schema(description = "订单状态（0挂单 1已支付 2部分退款 3已退款 4已取消）")
     private Integer status;
     @Schema(description = "租户ID（ROOT 跨租户筛选用，非 ROOT 忽略）")

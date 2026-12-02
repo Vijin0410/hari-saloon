@@ -31,6 +31,7 @@ import com.wangjin.salon.service.model.entity.SalonTenantPayConfig;
 import com.wangjin.salon.service.model.form.OrderPayForm;
 import com.wangjin.salon.service.model.form.OrderSaveForm;
 import com.wangjin.salon.service.model.query.OrderPageQuery;
+import com.wangjin.salon.service.model.query.OrderPendingPageQuery;
 import com.wangjin.salon.service.model.vo.OrderDetailVO;
 import com.wangjin.salon.service.model.vo.OrderItemVO;
 import com.wangjin.salon.service.model.vo.OrderPageVO;
@@ -116,6 +117,7 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public Page<OrderPageVO> getPage(OrderPageQuery query) {
+        query.setGuestPendingSince(LocalDateTime.now().minusHours(SalonOrder.GUEST_PENDING_HOURS));
         storePermissionService.apply(query);
         query.setCreatorId(null);
         query.setServiceStaffId(null);
@@ -130,6 +132,22 @@ public class OrderServiceImpl implements OrderService {
             }
         }
         return orderMapper.getOrderPage(new Page<>(query.getPageNum(), query.getPageSize()), query);
+    }
+
+    @Override
+    public Page<OrderPageVO> getPendingPage(OrderPendingPageQuery query) {
+        Assert.notNull(query.getStoreId(), "请选择收银门店");
+        storePermissionService.assertStoreAccessible(query.getStoreId(), "无权限查看该门店挂单");
+        OrderPageQuery pageQuery = new OrderPageQuery();
+        pageQuery.setPageNum(Math.max(1, query.getPageNum()));
+        pageQuery.setPageSize(Math.max(1, Math.min(100, query.getPageSize())));
+        pageQuery.setStatus(SalonOrder.STATUS_PENDING);
+        pageQuery.setMemberId(query.getMemberId());
+        if (query.getMemberId() == null) {
+            pageQuery.setGuestOnly(true);
+            pageQuery.setStoreId(query.getStoreId());
+        }
+        return getPage(pageQuery);
     }
 
     @Override
@@ -208,6 +226,7 @@ public class OrderServiceImpl implements OrderService {
         Assert.notNull(exists, "订单不存在");
         Assert.isTrue(SalonOrder.STATUS_PENDING == exists.getStatus(), "仅挂单订单可修改");
         storePermissionService.assertStoreAccessible(exists.getStoreId(), "无权限修改该订单");
+        assertGuestPendingNotExpired(exists);
         // 扫码支付挂起期间禁改挂单：已出码金额基于当前明细，改单须先取消扫码支付
         Long paying = payRecordMapper.selectCount(Wrappers.<SalonPayRecord>lambdaQuery()
                 .eq(SalonPayRecord::getBizType, SalonPayRecord.BIZ_TYPE_ORDER)
@@ -219,7 +238,10 @@ public class OrderServiceImpl implements OrderService {
         List<SalonOrderItem> items = buildItems(form);
         SalonOrder order = buildOrder(form, items);
         order.setId(id);
-        orderMapper.updateById(order);
+        order.setOrderNo(exists.getOrderNo());
+        // 全量收银表单显式传 null 表示移除会员；不要改实体全局策略，结算还有局部更新。
+        orderMapper.update(order, Wrappers.<SalonOrder>lambdaUpdate().eq(SalonOrder::getId, id)
+                .set(form.getMemberId() == null, SalonOrder::getMemberId, null));
         orderItemMapper.delete(Wrappers.<SalonOrderItem>lambdaQuery().eq(SalonOrderItem::getOrderId, id));
         insertItems(id, items);
         return true;
@@ -232,6 +254,7 @@ public class OrderServiceImpl implements OrderService {
                 .eq(SalonOrder::getId, orderId).last("FOR UPDATE"));
         Assert.notNull(order, "订单不存在");
         storePermissionService.assertStoreAccessible(order.getStoreId(), "无权限结算该订单");
+        assertGuestPendingNotExpired(order);
         orderStaffService.assertReadyForPayment(order);
         // 条件更新占坑：防并发重复结算（rows=0 即已非挂单）
         int rows = orderMapper.update(null, Wrappers.<SalonOrder>lambdaUpdate()
@@ -254,6 +277,7 @@ public class OrderServiceImpl implements OrderService {
         Assert.notNull(order, "订单不存在");
         Assert.isTrue(SalonOrder.STATUS_PENDING == order.getStatus(), "仅挂单订单可发起扫码支付");
         storePermissionService.assertStoreAccessible(order.getStoreId(), "无权限结算该订单");
+        assertGuestPendingNotExpired(order);
         orderStaffService.assertReadyForPayment(order);
         SalonMember member = order.getMemberId() == null ? null : memberMapper.selectById(order.getMemberId());
         snapshotPoints(order);
@@ -536,6 +560,15 @@ public class OrderServiceImpl implements OrderService {
                 .eq(SalonPayRecord::getBizId, id)
                 .eq(SalonPayRecord::getStatus, SalonPayRecord.STATUS_PENDING));
         return true;
+    }
+
+    /** 与查询/清理同口径：到期挂单不能靠修改会员、改门店或旧页面重新结算。 */
+    private void assertGuestPendingNotExpired(SalonOrder order) {
+        if (Objects.equals(order.getStatus(), SalonOrder.STATUS_PENDING)
+                && order.getMemberId() == null && order.getCreateTime() != null
+                && !order.getCreateTime().plusHours(SalonOrder.GUEST_PENDING_HOURS).isAfter(LocalDateTime.now())) {
+            throw new BizException("散客挂单已超过3小时并过期，请重新开单");
+        }
     }
 
     /** 构建订单头：金额由明细推导（服务端计算，不信前端金额） */

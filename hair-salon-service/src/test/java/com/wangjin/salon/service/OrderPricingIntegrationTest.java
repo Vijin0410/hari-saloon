@@ -100,6 +100,193 @@ public class OrderPricingIntegrationTest {
     }
     private static void login(long tenant) { UserContext.set(LoginUser.builder().userId(5L).tenantId(tenant).roles(Set.of("TENANT_ADMIN")).build()); }
 
+    private List<Long> pendingIds(long storeId, Long memberId) {
+        var query = new OrderPendingPageQuery(); query.setStoreId(storeId); query.setMemberId(memberId);
+        return orders.getPendingPage(query).getRecords().stream().map(OrderPageVO::getId).toList();
+    }
+
+    @Test public void crossStorePendingSettlesIntoCurrentStoreWithCurrentStaffAndCommission() {
+        jdbc.update("INSERT INTO salon_store(id,tenant_id,name) VALUES(3,1,'当前收银门店')");
+        jdbc.update("INSERT INTO sys_user(id,tenant_id,username,password,nickname,status) VALUES(6,1,'current-staff','test','本店服务人员',1)");
+        jdbc.update("INSERT INTO salon_store_user(id,tenant_id,store_id,user_id) VALUES(3,1,3,6)");
+        jdbc.update("INSERT INTO salon_commission_rule(id,tenant_id,name,store_id,source_type,mode,basis,rate,assistant_share,refund_clawback,start_date,status,version_no) VALUES(3,1,'本店服务提成',3,'SERVICE','PERCENT','LABOR',0.3,0,1,?,'PUBLISHED',1)", LocalDate.now().minusDays(2));
+        long id = orders.savePending(form(10L, line(1,30,"100",1)));
+        var original = orders.getDetail(id);
+        var destination = form(10L, line(1,30,"100",1)); destination.setStoreId(3L);
+        orders.updatePending(id, destination);
+        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.pay(id,payment("90",0)));
+        destination.getItems().get(0).setStaffId(6L);
+        orders.updatePending(id, destination); orders.pay(id,payment("90",0));
+        var settled = orders.getDetail(id);
+        assertEquals(Long.valueOf(3), settled.getStoreId()); assertEquals(Integer.valueOf(1),settled.getStatus());
+        assertEquals(original.getOrderNo(), settled.getOrderNo()); assertEquals(original.getCreateTime(),settled.getCreateTime());
+        assertEquals(Long.valueOf(6), settled.getItems().get(0).getStaffId());
+        assertEquals(Long.valueOf(1), jdbc.queryForObject("SELECT store_id FROM salon_member WHERE id=10",Long.class));
+        assertEquals(Long.valueOf(3), jdbc.queryForObject("SELECT store_id FROM salon_commission_record WHERE source_id=?",Long.class,id));
+        amount("27",jdbc.queryForObject("SELECT commission_amount FROM salon_commission_record WHERE source_id=?",BigDecimal.class,id));
+        var finance = context.getBean(FinanceService.class); var query = new FinanceQuery(); query.setStoreId(3L);
+        amount("90",finance.report(query).getSummary().getConsumptionAmount());
+        query.setStoreId(1L); amount("0",finance.report(query).getSummary().getConsumptionAmount());
+    }
+
+    @Test public void pendingTransferRequiresDestinationPermissionAndRefusesActiveScanOrSettledOrder() {
+        jdbc.update("INSERT INTO salon_store(id,tenant_id,name) VALUES(3,1,'其他门店')");
+        long id = orders.savePending(form(10L, line(1,30,"100",1)));
+        var destination = form(10L, line(1,30,"100",1)); destination.setStoreId(3L);
+        UserContext.set(LoginUser.builder().userId(5L).tenantId(1L).roles(Set.of("STAFF")).build());
+        assertThrows(IllegalArgumentException.class, () -> orders.updatePending(id,destination));
+        login(1);
+        jdbc.update("INSERT INTO salon_pay_record(id,tenant_id,biz_type,biz_id,channel,settle_type,out_trade_no,amount,status) VALUES(100,1,2,?,'wxpay','direct','TRANSFER-SCAN',90,'pending')",id);
+        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.updatePending(id,destination));
+        assertEquals(Long.valueOf(1),orders.getDetail(id).getStoreId());
+        jdbc.update("UPDATE salon_pay_record SET status='failed' WHERE id=100");
+        orders.pay(id,payment("90",0));
+        assertThrows(IllegalArgumentException.class, () -> orders.updatePending(id,destination));
+        assertEquals(Long.valueOf(1),orders.getDetail(id).getStoreId());
+    }
+
+    @Test public void cashierPendingSeparatesWalkinsAndSelectedMembersAcrossStoresAndTenants() {
+        jdbc.update("INSERT INTO salon_store(id,tenant_id,name) VALUES(3,1,'分店')");
+        long guest = orders.savePending(form(null, line(1,30,"60",1)));
+        long member = orders.savePending(form(10L, line(1,30,"60",1)));
+        var otherStore = form(null, line(1,30,"60",1)); otherStore.setStoreId(3L);
+        long guestInOtherStore = orders.savePending(otherStore);
+        otherStore.setMemberId(10L); long memberInOtherStore = orders.savePending(otherStore);
+        jdbc.update("UPDATE salon_order SET create_time=CURRENT_TIMESTAMP-INTERVAL '2 days' WHERE id IN (?,?)", member, memberInOtherStore);
+        jdbc.update("INSERT INTO salon_order(id,tenant_id,store_id,order_no,member_id,status) VALUES(900,2,2,'OTHER-TENANT',10,0)");
+        assertEquals(List.of(guest), pendingIds(1, null));
+        assertEquals(List.of(guestInOtherStore), pendingIds(3, null));
+        assertEquals(Set.of(member, memberInOtherStore), new HashSet<>(pendingIds(1, 10L)));
+        assertEquals(Set.of(member, memberInOtherStore), new HashSet<>(pendingIds(3, 10L)));
+        assertNull(orders.getDetail(member).getGuestPendingExpireTime());
+        assertNotNull(orders.getDetail(guest).getGuestPendingExpireTime());
+    }
+
+    @Test public void selectedMemberCrossStorePendingStillHonorsStorePermissions() {
+        jdbc.update("INSERT INTO salon_store(id,tenant_id,name) VALUES(3,1,'无权限分店')");
+        long local = orders.savePending(form(10L, line(1,30,"60",1)));
+        var otherStore = form(10L, line(1,30,"60",1)); otherStore.setStoreId(3L);
+        long other = orders.savePending(otherStore);
+        jdbc.update("UPDATE salon_order SET create_by=6 WHERE id=?", other);
+        UserContext.set(LoginUser.builder().userId(5L).tenantId(1L).roles(Set.of("STAFF")).build());
+        assertEquals(List.of(local), pendingIds(1, 10L));
+        assertThrows(IllegalArgumentException.class, () -> pendingIds(3, null));
+        var unscoped = new OrderPendingPageQuery();
+        assertThrows(IllegalArgumentException.class, () -> orders.getPendingPage(unscoped));
+    }
+
+    @Test public void expiredWalkinIsHiddenAndCannotBeEditedOrPaidWhileMemberPendingRemains() {
+        long guest = orders.savePending(form(null, line(1,30,"60",1)));
+        long member = orders.savePending(form(10L, line(1,30,"60",1)));
+        jdbc.update("UPDATE salon_order SET create_time=CURRENT_TIMESTAMP-INTERVAL '3 hours 1 second' WHERE id IN (?,?)", guest, member);
+        assertTrue(pendingIds(1, null).isEmpty());
+        assertEquals(List.of(member), pendingIds(1, 10L));
+        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.updatePending(guest, form(10L, line(1,30,"60",1))));
+        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.pay(guest, payment("60",0)));
+        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.prepayScan(guest, payment("60",0)));
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject("SELECT status FROM salon_order WHERE id=?", Integer.class, guest));
+        assertEquals(Long.valueOf(10), jdbc.queryForObject("SELECT member_id FROM salon_order WHERE id=?", Long.class, member));
+    }
+
+    @Test public void changingWalkinKeepsOriginalOrderNumberAndExpiryAndRemovingMemberClearsAssociation() {
+        long id = orders.savePending(form(null, line(1,30,"60",1)));
+        jdbc.update("UPDATE salon_order SET create_time=CURRENT_TIMESTAMP-INTERVAL '2 hours' WHERE id=?", id);
+        var original = orders.getDetail(id);
+        orders.updatePending(id, form(null, line(1,30,"70",1)));
+        var changed = orders.getDetail(id);
+        assertEquals(original.getOrderNo(), changed.getOrderNo());
+        assertEquals(original.getCreateTime(), changed.getCreateTime());
+        assertEquals(original.getGuestPendingExpireTime(), changed.getGuestPendingExpireTime());
+        orders.updatePending(id, form(10L, line(1,30,"70",1)));
+        assertTrue(pendingIds(1, null).isEmpty()); assertEquals(List.of(id), pendingIds(1, 10L));
+        orders.updatePending(id, form(null, line(1,30,"70",1)));
+        assertNull(orders.getDetail(id).getMemberId()); assertEquals(List.of(id), pendingIds(1, null));
+        orders.pay(id, payment("70",0));
+        assertEquals(Integer.valueOf(1), orders.getDetail(id).getStatus());
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test public void expirationArchivesOnlyUnpaidExpiredWalkinsAndIsIdempotentAndTenantScoped() {
+        long expired = orders.savePending(form(null, line(1,30,"60",1)));
+        long waiting = orders.savePending(form(null, line(1,30,"60",1)));
+        long paidRecord = orders.savePending(form(null, line(1,30,"60",1)));
+        long failed = orders.savePending(form(null, line(1,30,"60",1)));
+        long member = orders.savePending(form(10L, line(1,30,"60",1)));
+        long paid = orders.savePending(form(null, line(1,30,"60",1))); orders.pay(paid,payment("60",0));
+        jdbc.update("UPDATE salon_order SET create_time=CURRENT_TIMESTAMP-INTERVAL '4 hours'");
+        long fresh = orders.savePending(form(null, line(1,30,"60",1)));
+        jdbc.update("INSERT INTO salon_pay_record(id,tenant_id,biz_type,biz_id,channel,settle_type,out_trade_no,amount,status) VALUES(100,1,2,?,'wxpay','direct','WAITING',60,'pending'),(101,1,2,?,'wxpay','direct','PAID-RECORD',60,'paid'),(102,1,2,?,'wxpay','direct','FAILED',60,'failed')", waiting, paidRecord, failed);
+        jdbc.update("INSERT INTO salon_order(id,tenant_id,store_id,order_no,status,create_time) VALUES(900,2,2,'OTHER-TENANT-EXPIRED',0,CURRENT_TIMESTAMP-INTERVAL '4 hours')");
+        var tenantService = mock(com.wangjin.salon.system.service.SysTenantService.class);
+        var chain = mock(com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper.class, RETURNS_SELF);
+        when(chain.eq(any(), any())).thenReturn(chain);
+        var tenant = new com.wangjin.salon.system.model.entity.SysTenant(); tenant.setId(1L);
+        when(tenantService.lambdaQuery()).thenReturn(chain); when(chain.list()).thenReturn(List.of(tenant));
+        var expiry = new OrderPendingExpireServiceImpl(context.getBean(com.wangjin.salon.service.mapper.SalonOrderMapper.class), tenantService, context.getBean(PlatformTransactionManager.class));
+        assertEquals(2, expiry.expireDueOrders()); assertEquals(0, expiry.expireDueOrders());
+        for (long id : List.of(expired, failed)) {
+            var row = jdbc.queryForMap("SELECT status,deleted,remark FROM salon_order WHERE id=?", id);
+            assertEquals(4, row.get("status")); assertEquals(0, row.get("deleted"));
+            assertTrue(row.get("remark").toString().contains("自动过期"));
+        }
+        for (long id : List.of(waiting, paidRecord, member, fresh, 900L))
+            assertEquals(Integer.valueOf(0), jdbc.queryForObject("SELECT status FROM salon_order WHERE id=?", Integer.class,id));
+        assertEquals(Integer.valueOf(1), jdbc.queryForObject("SELECT status FROM salon_order WHERE id=?", Integer.class,paid));
+        jdbc.update("UPDATE salon_pay_record SET status='failed' WHERE id=100");
+        assertEquals(1, expiry.expireDueOrders());
+        assertEquals(Integer.valueOf(4), jdbc.queryForObject("SELECT status FROM salon_order WHERE id=?", Integer.class,waiting));
+        jdbc.update("INSERT INTO salon_order(id,tenant_id,store_id,order_no,status,create_time) SELECT n,1,1,'BATCH-'||n,0,CURRENT_TIMESTAMP-INTERVAL '4 hours' FROM generate_series(200,404) n");
+        jdbc.update("UPDATE salon_order SET remark=REPEAT('x',255) WHERE id=200");
+        assertEquals(205, expiry.expireDueOrders()); assertEquals(0, expiry.expireDueOrders());
+        assertEquals("x".repeat(255), jdbc.queryForObject("SELECT remark FROM salon_order WHERE id=200",String.class));
+    }
+
+    @Test public void expirationBoundaryIsExactAndPendingPoolIsPaginated() {
+        var cutoff = java.time.LocalDateTime.now().minusHours(3).withNano(0);
+        jdbc.update("INSERT INTO salon_order(id,tenant_id,store_id,order_no,status,create_time) VALUES(100,1,1,'AT-BOUNDARY',0,?),(101,1,1,'AFTER-BOUNDARY',0,?)", cutoff, cutoff.plusSeconds(1));
+        var query = new OrderPageQuery(); query.setStatus(0); query.setGuestOnly(true);
+        query.setGuestPendingSince(cutoff); query.setAllStoreScope(true);
+        var mapper = context.getBean(com.wangjin.salon.service.mapper.SalonOrderMapper.class);
+        assertEquals(List.of(101L), mapper.getOrderPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1,10), query).getRecords().stream().map(OrderPageVO::getId).toList());
+        jdbc.update("UPDATE salon_order SET status=4 WHERE id IN (100,101)");
+        jdbc.update("INSERT INTO salon_order(id,tenant_id,store_id,order_no,status,create_time) SELECT n,1,1,'PAGED-'||n,0,CURRENT_TIMESTAMP FROM generate_series(200,224) n");
+        var pending = new OrderPendingPageQuery(); pending.setStoreId(1L); pending.setPageSize(10);
+        var first = orders.getPendingPage(pending); pending.setPageNum(2);
+        var second = orders.getPendingPage(pending);
+        assertEquals(25, first.getTotal()); assertEquals(10, first.getRecords().size());
+        assertEquals(10, second.getRecords().size());
+        var firstIds = first.getRecords().stream().map(OrderPageVO::getId).toList();
+        assertTrue(second.getRecords().stream().noneMatch(row -> firstIds.contains(row.getId())));
+    }
+
+    @Test public void expirationSkipsRowsLockedByCheckoutAndChecksPaymentAfterLockRelease() throws Exception {
+        long id = orders.savePending(form(null, line(1,30,"60",1)));
+        jdbc.update("UPDATE salon_order SET create_time=CURRENT_TIMESTAMP-INTERVAL '4 hours' WHERE id=?", id);
+        var mapper = context.getBean(com.wangjin.salon.service.mapper.SalonOrderMapper.class);
+        var transactions = new org.springframework.transaction.support.TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        var cutoff = java.time.LocalDateTime.now().minusHours(3);
+        try (Connection checkout = DriverManager.getConnection(url, System.getenv("SALON_TEST_DB_USER"), System.getenv("SALON_TEST_DB_PASSWORD"))) {
+            checkout.setAutoCommit(false);
+            try (var statement = checkout.prepareStatement("SELECT id FROM salon_order WHERE id=? FOR UPDATE")) {
+                statement.setLong(1,id); statement.executeQuery().close();
+            }
+            transactions.execute(status -> {
+                assertTrue(mapper.lockExpiredGuestPending(cutoff, 0L).isEmpty());
+                return null;
+            });
+            try (var statement = checkout.prepareStatement("INSERT INTO salon_pay_record(id,tenant_id,biz_type,biz_id,channel,settle_type,out_trade_no,amount,status) VALUES(100,1,2,?,'wxpay','direct','CONCURRENT-PAY',60,'pending')")) {
+                statement.setLong(1,id); statement.executeUpdate();
+            }
+            checkout.commit();
+        }
+        transactions.execute(status -> {
+            assertEquals(List.of(id), mapper.lockExpiredGuestPending(cutoff,0L).stream().map(com.wangjin.salon.service.model.entity.SalonOrder::getId).toList());
+            assertEquals(0, mapper.expireGuestPending(List.of(id),cutoff));
+            return null;
+        });
+        assertEquals(Integer.valueOf(0), jdbc.queryForObject("SELECT status FROM salon_order WHERE id=?",Integer.class,id));
+    }
+
     @Before public void seed() {
         login(1); orders = context.getBean(OrderService.class);
         jdbc.execute("TRUNCATE salon_order,salon_order_item,salon_order_payment,salon_pay_record,salon_member,salon_member_level,salon_service,salon_goods,salon_store,salon_store_user,sys_user,salon_member_point_log,salon_commission_record,salon_commission_rule,salon_daily_settlement");

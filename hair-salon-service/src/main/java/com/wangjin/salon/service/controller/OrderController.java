@@ -9,6 +9,7 @@ import com.wangjin.salon.service.model.form.OrderPayForm;
 import com.wangjin.salon.service.model.form.OrderRefundForm;
 import com.wangjin.salon.service.model.form.OrderSaveForm;
 import com.wangjin.salon.service.model.query.OrderPageQuery;
+import com.wangjin.salon.service.model.query.OrderPendingPageQuery;
 import com.wangjin.salon.service.model.vo.OrderDetailVO;
 import com.wangjin.salon.service.model.vo.OrderPageVO;
 import com.wangjin.salon.service.model.vo.OrderPayStatusVO;
@@ -40,12 +41,21 @@ public class OrderController {
     private final OrderService orderService;
     private final OrderRefundService orderRefundService;
 
-    @Operation(summary = "订单分页（status=0 即挂单列表）")
+    @Operation(summary = "订单记录分页")
     @GetMapping("/page")
     @QueryDict
     @PreAuthorize("hasAuthority('biz:order:list')")
     public PageResult<OrderPageVO> page(OrderPageQuery query) {
         Page<OrderPageVO> p = orderService.getPage(query);
+        return PageResult.success(p.getRecords(), p.getTotal());
+    }
+
+    @Operation(summary = "收银挂单分页（本店散客3小时有效；选中会员后跨授权门店查询）")
+    @GetMapping("/pending/page")
+    @QueryDict
+    @PreAuthorize("hasAuthority('biz:order:list')")
+    public PageResult<OrderPageVO> pendingPage(@Valid OrderPendingPageQuery query) {
+        Page<OrderPageVO> p = orderService.getPendingPage(query);
         return PageResult.success(p.getRecords(), p.getTotal());
     }
 

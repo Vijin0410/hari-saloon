@@ -16,6 +16,9 @@ import java.time.LocalDateTime;
 @TableName("salon_order")
 public class SalonOrder extends BaseTenantEntity<Long> {
 
+    /** 散客挂单有效时长（从开单起计，修改不续期） */
+    public static final int GUEST_PENDING_HOURS = 3;
+
     /** 订单状态：0=挂单 1=已支付 2=部分退款 3=已退款 4=已取消 */
     public static final int STATUS_PENDING = 0;
     public static final int STATUS_PAID = 1;

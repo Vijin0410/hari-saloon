@@ -29,7 +29,7 @@ const schemas = loadModel('orderSchemas', {
   zod: { z },
 });
 const { createOrderPaySchema } = schemas;
-const { defaultStaffAssignment, staffAssignmentError, assignStaff, createStaffCorrectionValues, commonStaffAssignment } = loadModel('orderStaff', { './orderSchemas': schemas });
+const { defaultStaffAssignment, pendingStaffAssignment, staffAssignmentError, assignStaff, createStaffCorrectionValues, commonStaffAssignment } = loadModel('orderStaff', { './orderSchemas': schemas });
 const { maxRedeemPoints, pointsDeduction, allocatePayments, reallocatePayments } = settlement;
 const base = {
   payable: 100,
@@ -61,6 +61,23 @@ test('结算人员必填、启用且属本门店，服务人员与助理不能�
   ]) assert.ok(staffAssignmentError(row, staffOptions));
   assert.equal(staffAssignmentError({ staffId: '1', assistantId: '2' }, staffOptions), undefined);
   assert.equal(staffAssignmentError({ staffId: '1', assistantId: '' }, staffOptions), undefined);
+});
+
+test('跨店取单清空原店人员，必须重新选择当前门店人员才能结算', () => {
+  const original = { staffId: '1', assistantId: '2' };
+  const restored = pendingStaffAssignment(original, '9007199254740993', '9007199254740995');
+  assert.deepEqual(restored, { staffId: '', assistantId: '' });
+  assert.ok(staffAssignmentError(restored, staffOptions));
+  assert.deepEqual(original, { staffId: '1', assistantId: '2' });
+});
+
+test('同店取单保留人员及大整数ID，空助理仍为空', () => {
+  assert.deepEqual(pendingStaffAssignment({ staffId: '9007199254740997', assistantId: '9007199254740999' }, '9007199254740993', '9007199254740993'), {
+    staffId: '9007199254740997', assistantId: '9007199254740999',
+  });
+  assert.deepEqual(pendingStaffAssignment({ staffId: '1', assistantId: null }, '3', '3'), {
+    staffId: '1', assistantId: '',
+  });
 });
 
 test('统一服务人员确认后回填全部明细，可清空助理，保留其他字段', () => {

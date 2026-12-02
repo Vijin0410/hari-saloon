@@ -48,6 +48,9 @@ public class OrderPageVO {
     @Schema(description = "开单时间")
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime createTime;
+    @Schema(description = "散客挂单过期时间（会员及非挂单订单为空）")
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime guestPendingExpireTime;
     @Schema(description = "支付完成时间")
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime paidTime;

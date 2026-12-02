@@ -1,9 +1,25 @@
 import type { OrderItemVO, OrderStaffOption } from './orderTypes';
+import type { EntityId } from '@/features/system/model/systemTypes';
 import { orderStaffAssignmentSchema, type OrderStaffCorrectionValues } from './orderSchemas';
 
 export interface StaffAssignment {
   staffId: string;
   assistantId: string;
+}
+
+/** 跨店取单不沿用原店人员；同店取单保留原分配，结算前仍校验人员有效性。 */
+export function pendingStaffAssignment(
+  item: Pick<OrderItemVO, 'staffId' | 'assistantId'>,
+  sourceStoreId: EntityId | undefined,
+  currentStoreId: EntityId,
+): StaffAssignment {
+  if (String(sourceStoreId ?? '') !== String(currentStoreId)) {
+    return { staffId: '', assistantId: '' };
+  }
+  return {
+    staffId: item.staffId == null ? '' : String(item.staffId),
+    assistantId: item.assistantId == null ? '' : String(item.assistantId),
+  };
 }
 
 /** 更正表单始终回显订单原分配，原ID同时用于并发校验。 */

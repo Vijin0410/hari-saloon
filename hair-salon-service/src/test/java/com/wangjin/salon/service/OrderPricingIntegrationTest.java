@@ -84,8 +84,8 @@ public class OrderPricingIntegrationTest {
         try (Connection c = connect(); Statement s = c.createStatement()) {
             s.execute("CREATE SCHEMA " + schema); s.execute("SET search_path TO " + schema);
             s.execute(Files.readString(Path.of("../hair-salon-boot/src/main/resources/schema.sql")));
-            String comments = Files.readString(Path.of("../sql/migrate-order-pricing-meaning.sql"));
-            s.execute(comments); s.execute(comments);
+            String updates = Files.readString(Path.of("../sql/update.sql"));
+            s.execute(updates); s.execute(updates);
         }
         context = new AnnotationConfigApplicationContext(Config.class);
         jdbc = new JdbcTemplate(context.getBean(DataSource.class));

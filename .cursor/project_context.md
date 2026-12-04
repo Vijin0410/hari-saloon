@@ -1,5 +1,28 @@
 # 项目上下文记忆
 
+## 文档收口（2026-12-04）
+
+- 当前索引 `docs/README.md`；当前能力/未完事项仅在 `docs/hair-salon-implementation-plan.md`，测试命令/金额契约在 `docs/business-verification.md`。10份已完成任务/旧审查已压缩合并 `docs/archive/completed-work-2026.md`，原稿本机忽略备份见 `target/document-archive/20261204_165157/`（service模块）。
+- 后续完成任务只补年度摘要和必要当前规则，不永久新增多份过程执行单。历史测试数、旧“未实现”描述按日期看；后续实现/当前计划优先。归档不代表已迁移/重启/页面或真实支付验收，也不授权清理原业务数据。
+
+## 测试库增量 SQL 统一入口（2026-12-04）
+
+> 最近更新：2026-12-04。后续新增且需已有测试库执行的 SQL 统一追加到 `sql/update.sql`，每段中文注释标注日期（YYYY-MM-DD）、用途、影响和必要前置条件；不再为每项需求新增 `migrate-*.sql`。
+
+- 本轮待执行的金额字段COMMENT、订单行 `commissionable` 快照已合并到 `sql/update.sql` 的2026-12-04区块（原变更2026-12-02），原两个独立文件已移除；其他历史迁移保留。已交付区块不覆盖，后续修正另加日期区块。
+- `schema.sql` 持续保存完整结构；种子变更同步 `data.sql` 并通过 `scripts/sync_init_data.py` 生成、校验 `init_data.sql`。没有种子变更时无需制造无意义文件差异。新库仍按 schema→init_data/data 初始化，已有环境按update.sql的适用日期段升级。
+- 本轮只整理入口并验证随机临时schema，不代表public测试库已经执行；未重启现有业务进程。`OrderPricingIntegrationTest` 改为读取统一入口；模拟runner的未部署提示同步新路径。
+
+## 会员优惠与统计联动验收（2026-12-02）
+
+> 最近更新：2026-12-02。38个隔离优惠场景、5260项独立对比通过；当前入口与边界见 `docs/business-verification.md`，历史实测及证据见 `docs/archive/completed-work-2026.md`。
+
+- `scripts/run_member_discount_simulation.py` 默认完整schema/init种子+随机临时schema，真实业务服务、事务和租户过滤，每次唯一输出到`target/business-simulation/member-discount/<runId>/`；`--baseline`独立回归原无折扣模拟器，不覆盖原persistent。`--persist`须当前源码隔离验收通过且业务库已部署所需列，只创建新租户、重复编码拒绝。缺依赖/数据库不跳过，外部支付仅用桩。
+- `MemberDiscountSettlementIntegrationTest`真实运行同一组场景，JUnit记1个入口（内含38场景）；`SimulationSupport.createContext(url,user,password)`可在指定随机schema复用全部真实业务实现，不改原seed的无折扣档。
+- 已修复不计提成开关失效：`salon_order_item.commissionable`保存新开单/重新定价时的资格快照，0不计提成；历史null保留原行为，不按当前项目配置倒推。部署前执行`sql/update.sql`的订单行提成资格快照区块（2026-12-04由原独立迁移合并；schema.sql已汇总，幂等、COMMENT齐备），本轮未在public执行、未重启业务进程。
+- 新定价和新支付奖励只采用启用会员等级；无有效档折扣/积分倍率均兜底1。已保存行价和扫码开始时快照仍保留；活动档不自动升级。现金锚点100→90→积分抵10→实收80/收入80/提成18；储值同面额核销本金64+赠送16，消费收入64。
+- `scripts/audit_member_discount_data.py`只读审计public数据及当前源码FinanceMapper汇总SQL。2026-12-02发现YUMEI旧租户6笔储值缺分摊、面额401.14；旧两租户共12笔充值缺批次，不能直接宣称历史财报完整。401.14不是已确认漏记收入。原验收679单支付/储值守恒无差异；渠道费未知导致净收入待确认属正确状态。
+
 ## 收银挂单池与散客过期（2026-12-02）
 
 > 最近更新：2026-12-02。前后端须一并更新；业务进程未由本轮重启。复用现有订单表与索引，无 DDL、菜单或种子迁移。
@@ -16,12 +39,12 @@
 
 ## 收银金额口径与历史读模型（2026-12-02）
 
-> 最近更新：2026-12-02。本轮代码和回归已完成，现有业务进程未重启；完整证据见 `docs/order-pricing-audit-and-refactor.md` 第7节。
+> 最近更新：2026-12-02。本轮代码和回归已完成，现有业务进程未重启；金额契约见 `docs/business-verification.md`，历史证据见 `docs/archive/completed-work-2026.md`。
 
 - `OrderServiceImpl` 保存/修改挂单仅构建一次明细：`itemAmount=Σ(price×quantity)` 为“折前金额”，`discountAmount=itemAmount-Σsubtotal` 仅为“等级折扣优惠”；`unitPrice` 是下单默认基准价，可能已是会员价，手工调价不再混入等级优惠。
 - 分页/详情共用 `SalonOrderMapper.xml` 只读聚合，按租户+订单核验行快照及行头金额；有效时派生新折前额/等级优惠，异常时 `pricingAuditPending=true`，前端显示待核对。历史数据库头、支付、批次、退款及已结快照不回写。
 - 前端 `features/order/model/orderPricing.ts` 统一整数分与逐行HALF_UP；单价zod及后端限制两位小数；等级服务/商品折扣限制0到1，历史0保持不折，非法配置阻止新开单结算。会员价叠等级折扣、积分、退款及劳动提成规则不变。
-- 字段说明汇总 `schema.sql`；存量COMMENT脚本 `sql/migrate-order-pricing-meaning.sql` 未在业务库自动执行。新应用展示须后端/前端同时更新。
+- 字段说明汇总 `schema.sql`；存量COMMENT已于2026-12-04并入 `sql/update.sql` 的收银金额字段说明区块，未在业务库自动执行。新应用展示须后端/前端同时更新。
 - 回归：全量服务端135项（真实数据库104项）通过；最终补充后计价集成15项复验通过；前端29项、build/lint、种子同步及差异检查通过。原实现与新实现的结算/财报/积分/提成资金指纹一致；三笔原反馈订单新读模型均返回100/0/100/100。
 
 ## 部署初始化与租户角色模板（2026-11-27）
@@ -35,7 +58,7 @@
 
 ## 储值批次、退款、净收入与绩效后续设计（2026-11-26）
 
-> 最近更新：2026-11-26。本条同步当前交付：A0/A1/B/C/D 基础已落地；服务端115项回归通过（真实PostgreSQL84项），全模块打包和前端build/lint通过。支付成功事实与本地确认分离、退款失败原号占额补偿、渠道退款资金按首次成功日独立入账，完整清单见 `docs/stored-value-performance-progress.md`。E 月报酬/成本/利润、净到账提成、阶梯/补贴、完整报表、自动渠道账单和指定行退款仍待。开发历史业务数据允许清除，无需迁移；开工审查和结果预览见 `docs/stored-value-performance-readiness-review.md`。
+> 最近更新：2026-11-26（历史交付时点）。A0/A1/B/C/D基础已落地，当次115项通过；后续能力和未完项以 `docs/hair-salon-implementation-plan.md` 为准，历史审查/验证在 `docs/archive/completed-work-2026.md`。旧开发重置建议不是后续任务任意清理当前库的授权。
 
 - 新增 `docs/stored-value-performance-optimization.md`，同步原需求、实施计划、支付设计及P8/P9说明。普通充送改按充值批次比例核销，临期赠送优先；全退恢复原分配，部分退按原构成累计比例；退卡/已支付充值作废独立处理，积分沿用原流水回冲。
 - 顾客本金面额与商家净入账价值分开：充1000送200、实际费6、净入账994，消费600扣本金500/赠送100，经营净值497。渠道费不得直接缩减顾客本金；复用支付 `feeAmount/merchantAmount/settleDate/feeSource`，实际净额缺失保留NULL/待确认，账单回填需审计。
@@ -67,7 +90,7 @@
 - 订单记录“我的开单”传 `onlyMine=true`，后端从当前登录身份生成 `creatorId` 过滤 `create_by`，不接受客户端指定开单人；仍受租户与可见门店范围限制。
 - 订单记录“我的服务记录”传 `onlyMyService=true`，后端从当前登录身份生成 `serviceStaffId`，通过有效明细的 `staff_id` 筛选订单（不含仅作为助理的明细），同一订单多条匹配仍只返回一条。前端与“我的开单”切换，重复点击当前筛选恢复全部；仍保留关键词、状态、租户与门店权限过滤，不新增数据库字段。
 
-- 人员审核说明：`docs/order-staff-audit.md`。更正表单受控回显原分配，保留未变更的原离店/停用人员；新分配仍按有效门店人员校验。更正仅改明细人员且审计前后ID，后续P7汇总须按明细与主/助理角色分别归属，再实现规则快照、分摊、退款回冲与结算锁定。
+- 人员审核历史：`docs/archive/completed-work-2026.md`。更正受控回显原分配，保留未变更的原离店/停用人员，新分配须有效门店人员；更正仅改明细人员并审计前后ID。后续已实现P7规则快照、主助分摊、退款/更正反向台账及月结，不再按旧审核称“尚无提成”。
 
 > 最后更新：2026-11-18（原人员回显修复、人员归属审核与后续提成汇总边界）
 
@@ -95,13 +118,13 @@
 
 - `shared/ui/SalonArtwork`：原创镜面/发丝 SVG，`animated` 可切换静态；遵循 reduced-motion，用于登录与工作台品牌区。
 - `shared/hooks/useDialog`：Drawer/Modal 共用滚动锁定、焦点进入/恢复、Tab 边界、Esc 栈顶关闭和叠层顺序；面板统一 portal 到 body。
-- `shared/ui/RequestError`：请求失败与真实空数据分开；权限失败展示友好说明与重新加载。服务/商品 ROOT 分页权限错误尚未修后端。
+- `shared/ui/RequestError`：请求失败与真实空数据分开；权限失败展示说明与重新加载。旧ROOT服务/商品分页权限问题仍需在当前授权/操作租户下复测，不能按旧审查直接认定现存。
 - 工作台现使用 `features/dashboard/ui/SalonDashboard`，仅展示已有接口的真实档案、订单和库存数据。收银在手机固定结算摘要、平板双栏、桌面三栏。
 - 最新范围：退款积分回冲与积分开关已获授权并完成；卡项核销继续暂缓。
 
 ## 字典响应与展示（2026-11-12 核查）
 
-- 本轮字典修复包含后端与本地 wj-framework；其余暂缓业务范围保持原约定。完整清单见 `docs/dict-response-audit.md`。
+- 字典修复包含后端与本地wj-framework，根因、响应契约和当次证据已压缩到 `docs/archive/completed-work-2026.md`。
 - 统一契约：VO 字段 `@Dict(dictCode=...)` + Controller `@QueryDict`，响应保留 value 并增 `字段名_text`；用户/部门名翻译使用 `_name`。下拉仍走 `{value,label}`，请求仍提交 value。
 - `DictAspect` 递归必须读取原始 VO，不能从序列化后的 List<Map> 获取待翻译对象，否则嵌套支付/退款/部门树丢失注解。
 - 前端 `shared/lib/dict.ts#getDictText` 统一读取 `_text`，空值及框架未匹配的 `-` 显示「暂无」。收银、充值、工作台、积分/余额流水、支付配置与通用状态已对齐。
@@ -221,8 +244,8 @@
 - 2026-11-18: 会员等级列表、编辑预览与会员详情统一复用 MemberLevelCard（银行卡比例 SVG 渐变细线纹理，按等级匹配配色）。等级新增 cardImage（salon_member_level.card_image，存文件 objectKey；全量表单显式 null 恢复内置卡面），自选贴图复用 fileApi.upload 的 member-card 目录，isPublic=1 作为同租户共享品牌素材（实际仍为私有桶、租户过滤查询与预签名展示）。详情接口增加 memberLevel VO，直接返回当前所属等级（含停用等级），空/已删等级仍可打开档案。存量库先执行 sql/migrate-member-level-card.sql；原接口路径与权限不变。
 
 - 2026-11-12：退款积分与租户积分开关实施完成。新增会员设置、预览、批次回收、待追回、扫码快照、迁移与13项PostgreSQL集成回归；本地数据库已升级。前端构建/lint和后端打包通过。
-- 2026-11-12：全系统 11 类字典核查与修复。收银支付/退款明细改读 `payMethod_text`，wj-framework DictAspect 从原始 VO 递归，补齐充值/会员详情、通用状态及支付配置翻译入口；工作台状态改读 `status_text`；字典类型分组查询改返回 VO。新增 `shared/lib/dict.ts#getDictText` 与 `docs/dict-response-audit.md`。
-- 2026-11-12：**进度与产品文档同步（无业务代码改动）**。`docs/hair-salon-implementation-plan.md` 按当前代码更新 P1/P2/P4/P5/P6，区分代码实现与联调验收；前端优化文档 `docs/frontend-product-ui-review-2026-11-12.md` 固化页面问题、动态登录方向、AI 路线及素材清单。**用户明确卡项核销暂缓，不作为当前收银/退款/日结或 UI 优化的前置条件**；其余卡项需求保留，另行安排。新增 `docs/refund-points-and-feature-toggle.md`：核对现状仅资金全退时返抵扣积分，部分退款不返、消费赠送未回收、退回批次无到期日、纯积分单无法走正金额退款；积分可选化列为 P10 前置需求（尚未实现），关闭不清资产、不阻断旧订单退款。默认值、比例分摊及已用奖励处理均明确为待确认建议。需求文档同步上述范围与验收目标。
+- 2026-11-12：全系统 11 类字典核查与修复。收银支付/退款明细改读 `payMethod_text`，wj-framework DictAspect 从原始 VO 递归，补齐充值/会员详情、通用状态及支付配置翻译入口；工作台状态改读 `status_text`；字典类型分组查询改返回 VO。新增 `shared/lib/dict.ts#getDictText` 与 `docs/archive/completed-work-2026.md`。
+- 2026-11-12：UI首轮完成和旧缺口审查已归 `docs/archive/completed-work-2026.md`；退款积分/开关随后同日已实施（见当前积分契约），旧“未实现”描述不再适用。卡项核销明确暂缓；当前待办只看实施计划。
 - 2026-08-28: **P6 订单退款落地**（payment-design §9 阶段5）。新表 `salon_refund_order`（退款单头：退款总额/积分退回/余额退回/原因/状态 0处理中 1成功 2失败）+ `salon_refund_payment`（分摊明细，含渠道侧字段 fee_amount/fee_returned/渠道退款单号/退款处理状态；外部渠道行绑 pay_record_id）；存量库跑 `sql/migrate-p6-refund.sql`（幂等：两表 + point_change_type 字典加 9=退款退回 id69 含租户副本 + 按钮 200 biz:order:refund 挂 166 店长授权店员不给 + 注释刷新），跑后重启刷 Redis 字典缓存。**退款单是整体生效/失败的事务边界**：`OrderRefundServiceImpl.apply`（校验可退=received-已退-处理中 -> 贪心分摊先系统内后外部：余额->现金->银行卡->其他->微信->支付宝 -> 落单+分摊行 -> 渠道行调退款 API 事务内失败整体回滚 -> 无异步渠道行同步 confirm）；微信 PROCESSING 由回调 `POST /pay/notify/wxpay-refund/{tenantId}`（`WxpayRefundNotifyService`，复用 notify/** ignore 通配）或查单兜底 `RefundQueryCompensateService`（并入 PayQueryCompensateJob 同 cron）驱动 `OrderRefundConfirmExecutor.confirm`（独立 bean 事务：退款单 0->1 占坑幂等 + 积分退回 changeType=9 写新批次 + 余额退回**先本后赠**（与扣款先赠后本对称，桶流水 changeType=4 bizType=REFUND）+ 订单状态流转（累计退款达 received 置 3 否则 2）+ pay_record 全额退光置 refunded）；渠道失败 `fail()` 置 2 系统内不生效可重新发起。积分退回条件=资金全额退光时一并退（部分退款不动）。**PayChannel SPI 扩 refund/queryRefundStatus**（支付宝 alipay.trade.refund 同步 fund_change=Y|N 均成功、微信 V3 RefundService create/queryByOutRefundNo 状态归一 SUCCESS/PROCESSING/FAILED）；`PayProperties.buildNotifyUrl(channel, tenantId)` 公共化（充值/订单/退款三处消重）。前端：OrderRefundDialog（金额默认全额+全部退款快捷+原因必填+处理中提示）、OrderRecords 行退款按钮+状态筛选 2/3、OrderDetailDrawer 退款按钮+已退款金额格+退款记录卡（分摊明细渠道状态）、MemberPage 积分类型映射加 9。刻意不做：按行退款/充值退款/审批流/提成扣回（见 payment-design §9 阶段5 尾部）。
 - 2026-08-28: **订单收银台扫码落地**（payment-design §9 阶段4；充值同链路泛化到订单）。接口：POST /orders/{id}/prepay（组合支付含微信2/支付宝3行时出码，渠道按 payMethod 推导，表单快照 JSON 存流水新列 biz_form）+ POST /{id}/prepay-cancel（关流水订单保持挂单）+ GET /{id}/pay-status（轮询），perm 均 biz:order:pay 零新菜单；存量库重跑 sql/migrate-pay-fee-fields.sql（幂等加 biz_form 列）。**两阶段确认**：出码=calcPay 全量校验（与结算同口径）+库存预检+关旧流水+out_trade_no=订单号-P序号；确认=OrderPayConfirmExecutor（订单占坑 0->1 + 反序列化 biz_form 重放 OrderService.settle，与手动结算同链路）。**PayConfirmDispatcher**（pay 包）按 bizType 分发充值/订单 executor，微信/支付宝回调（NotifyService）与查单补偿（PayQueryCompensateService）统一入口，新业务类型加分支。**金额口径修正**：ChannelQueryResult 拆 totalFen（校验锚点：微信 total/支付宝 total_amount）+payerTotalFen（记录：微信 payer_total/支付宝 buyer_pay_amount）；微信回调/查单校验从 payer_total 改 total（修立减金误拒隐患）；payer_amount 回调/查单落库（fenToYuan）。互斥：挂单 updatePending 遇 pending 扫码流水拒绝；取消挂单/取消扫码同步关流水。前端：OrderPayDialog 加扫码视图（payConfigApi.options 动态判断渠道、QrCode+3秒轮询+取消回表单不关弹窗、多扫码行报错、下拉标注（扫码））；CashierWorkbench 拆 onPrepay（落单+出码）/onPaid（轮询成功清理）回调。OrderServiceImpl 的 settle 从 pay() 抽出（含 calcPay 纯校验 PayContext record），行为等价；hutool JSONUtil.toBean(bizForm, OrderPayForm.class) 嵌套 List 泛型可用。
 - 2026-08-28: **支付流水手续费/实收字段落地**（`salon_pay_record` 加 5 列，schema.sql + `sql/migrate-pay-fee-fields.sql` 存量库幂等迁移）。口径拍板：`amount`=订单金额（商家应收，入账与回调校验锚点）；`payer_amount`=用户实付（微信 payer_total/支付宝 buyer_pay_amount，平台补贴优惠时小于订单金额，**仅留痕解释不参与入账**——平台券用户少付但商家足额收）；`fee_amount`/`merchant_amount`/`settle_date` 统一可空——**直连（支付宝/微信）回调不带手续费**（支付宝 receipt_amount 扣的是优惠不是手续费，手续费结算时才扣），服务商（收钱吧/富掌柜）回调带 fee/merchant_amount 直接落库，直连由 P8 拉对账单回填（`fee_source` 区分 callback/bill）；报表老板到手口径取 `merchant_amount`，**禁止按下单金额×费率自行算手续费**（活动费率/减免算不准）。优惠策略：渠道侧（支付宝/微信商家后台）不配商家券，优惠统一走系统内（储值/积分/P21 优惠券），防对账缺口。遗留：`ChannelQueryResult.payerTotalFen` 注释暴露微信(payer_total)/支付宝(total_amount)校验口径不统一，顾客用微信立减金时 payer_total<total 会**误拒入账**——修正与 payer_amount 回调填充（动 5 类）合并到订单收银台扫码时一次改完。

@@ -120,8 +120,9 @@
 - 避免 `SELECT *`、循环内逐条 SQL；分页有 pageSize 上限。
 - 运行库 **PostgreSQL**；方言须注释。
 - 租户业务表继承 `BaseTenantEntity`；行级过滤 Mapper 加 `@DataPermission`。
-- **部署脚本汇总（强制）**：生产新库只执行 boot 的 `schema.sql → init_data.sql`，开发空库执行 `schema.sql → data.sql`。新增 DDL/ALTER/索引/约束/注释必须汇总 `schema.sql`；菜单/字典等 INSERT 种子必须汇总 `data.sql`，不能只写 `sql/migrate-*.sql`。开发专用数据放在 `-- @development-begin` / `-- @development-end` 内；运行 `python scripts/sync_init_data.py` 生成并提交 `init_data.sql`，用 `--check` 校验。正式租户的默认角色、管理员和可选门店/模板数据由租户开通代码生成。默认授权维护 `PresetRoleMenus`，不用固定菜单ID。
-- **建表/字段必须写注释**：PG 用 `COMMENT ON TABLE` / `COMMENT ON COLUMN`（不支持 `CREATE TABLE` 内联注释）；新表与新字段无 comment 视为不合规。`schema.sql` 建表即带注释，存量库用 `sql/migrate-*.sql` 补。
+- **部署脚本汇总（强制）**：生产新库只执行 boot 的 `schema.sql → init_data.sql`，开发空库执行 `schema.sql → data.sql`。新增 DDL/ALTER/索引/约束/注释必须汇总 `schema.sql`；菜单/字典等 INSERT 种子必须汇总 `data.sql`，不能只写增量脚本。开发专用数据放在 `-- @development-begin` / `-- @development-end` 内；运行 `python scripts/sync_init_data.py` 生成并提交 `init_data.sql`，用 `--check` 校验。正式租户的默认角色、管理员和可选门店/模板数据由租户开通代码生成。默认授权维护 `PresetRoleMenus`，不用固定菜单ID。
+- **测试库增量 SQL 统一入口（强制，2026-12-04 起）**：每次工作区新增、需要已有测试库执行的结构或数据变更，一律追加到仓库 `sql/update.sql`，不再新增独立 `migrate-*.sql` 文件。每个区块须用中文注释标明日期（`YYYY-MM-DD`）、用途、影响和必要前置条件；同日多项变更分段说明，按追加顺序执行。已交付区块保留，后续修正另加日期区块；尽量幂等，不用重灌种子替代增量升级。存量历史迁移保留追溯。`update.sql` 与完整初始化文件同步维护：结构到 `schema.sql`，种子到 `data.sql` 并重新生成/校验 `init_data.sql`；没有相应变更时无需人为修改种子文件。整理 SQL 不代表已在目标库执行，交付时须说明执行状态。
+- **建表/字段必须写注释**：PG 用 `COMMENT ON TABLE` / `COMMENT ON COLUMN`（不支持 `CREATE TABLE` 内联注释）；新表与新字段无 comment 视为不合规。`schema.sql` 建表即带注释，存量库新增/补充注释同步写入 `sql/update.sql`。
 
 ### 6. 并发与性能（摘要）
 
@@ -252,11 +253,15 @@ java -jar hair-salon-boot/target/hair-salon-boot-1.0.0-SNAPSHOT.jar
 
 ## 文档职责
 
+- **文档收口（强制，2026-12-04 起）**：`docs/README.md` 作为索引；当前进度和未完事项集中 `docs/hair-salon-implementation-plan.md`，操作/规则文档只保留当前有效内容。任务完成后，将日期、结论、关键变更、实际验证/证据和遗留事项压缩追加到 `docs/archive/` 的年度摘要，移除重复历史规划、执行过程和新窗口指令，更新引用；不为每次任务永久新增一份过程文档。尚未完成/未部署/未验收事项先转入当前计划，不能因归档丢失或标成完成。DDL/种子以SQL文件为准，文档不复制全文；历史原文从Git追溯，未跟踪原稿先在本机忽略目录备份再整理。
+
 | 文件 | 谁用 | 放什么 |
 |------|------|--------|
 | **`AGENTS.md`（本文件）** | Codex 等自动加载 | 稳定规范全文 + skill / Codex 说明 |
 | **`CLAUDE.md`** | Claude Code 自动加载 | 与本文对齐的稳定规范 |
 | **`README.md`** | 人（开发者/运维） | 启动、环境、API 概览 |
+| **`docs/README.md`** | 人 / Agent 按需 | 当前设计/操作说明、唯一待办入口、归档索引 |
+| **`docs/archive/`** | 按需追溯 | 已完成任务的年度精简摘要，不保留重复执行单 |
 | **`.cursor/rules/*.mdc`** | Cursor 自动 / 可选深挖 | 同规范备份与加长示例 |
 | **`.cursor/project_context.md`** | 按需 | 动态接口 / perm / 复用清单 |
 | **`.claude/skills/**`** | 按需 | 流程型 skill |

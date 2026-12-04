@@ -2,6 +2,8 @@
 
 理发店管理系统（单体多模块），依赖外部底层包 `wj-framework`。
 
+文档入口：[当前文档索引](docs/README.md) · [实施状态与待办](docs/hair-salon-implementation-plan.md) · [交易验收说明](docs/business-verification.md) · [已完成工作摘要](docs/archive/completed-work-2026.md)。
+
 ## 模块
 
 ```text
@@ -139,6 +141,7 @@ curl -s http://localhost:8080/api/ping \
 - `hair-salon-boot/src/main/resources/schema.sql`：当前版本完整结构，包含后续 ALTER、索引、约束与中文注释。
 - `init_data.sql`：生产新部署的默认系统数据，仅含系统租户、ROOT 管理员、全部菜单/按钮、通用字典和会员等级/标签开通模板；不创建示例营业门店或开发租户。
 - `data.sql`：开发环境汇总种子，包含上述系统数据和明确标记的开发租户、门店及示例业务资料；生产环境不执行。
+- `sql/update.sql`：2026-12-04 起，已有测试库所需新增增量 SQL 的统一入口；按日期追加结构/数据升级，每段说明用途、影响及前置条件，不再为每项需求新建迁移文件。
 - 新建正式租户由代码创建管理员、租户管理员/店长/员工角色及对应菜单，可选创建初始门店、复制会员等级/标签和勾选的字典。服务/商品、分类及充值活动由租户按经营需要维护。
 - `spring.sql.init.mode=never` 保留手工部署；如临时启用 `always`，默认也读取 `init_data.sql` 且遇错终止。
 
@@ -149,7 +152,15 @@ psql -X -v ON_ERROR_STOP=1 -U postgres -d hair_salon -f hair-salon-boot/src/main
 psql -X -v ON_ERROR_STOP=1 -U postgres -d hair_salon -f hair-salon-boot/src/main/resources/init_data.sql
 ```
 
-开发空库使用 `schema.sql → data.sql`。已有环境按适用的 `sql/migrate-*.sql` 增量升级；初始化文件不重置已有密码或覆盖人工授权，不用重新灌种子替代存量升级。
+开发空库使用 `schema.sql → data.sql`。已有环境从 `sql/update.sql` 中按日期、前置条件执行尚未应用的区块；已提交的历史 `sql/migrate-*.sql` 保留追溯，缺失旧基础结构时仍须先补齐适用的历史迁移。初始化文件不重置已有密码或覆盖人工授权，不用重新灌种子替代存量升级。
+
+本轮待执行的收银金额字段注释与订单提成资格快照已合并到 `sql/update.sql` 的 `2026-12-04` 区块，原两个独立脚本已移除。现有测试库具备其前置结构时，可执行：
+
+```bash
+psql -X -v ON_ERROR_STOP=1 --single-transaction -U postgres -d hair_salon -f sql/update.sql
+```
+
+每次新增需测试库执行的 SQL 都追加到该文件，中文注释须含 `YYYY-MM-DD` 日期；已交付区块不覆盖，修正另加日期区块。整理脚本不等于已经更新测试库，实际执行状态另行记录。
 
 后续开发必须同步汇总：DDL/ALTER 写入 `schema.sql`，菜单、字典等种子写入 `data.sql`；开发专用数据放在 `-- @development-begin` / `-- @development-end` 内。角色默认权限维护 `PresetRoleMenus.java`，按权限标识选择并自动补齐父目录，随后生成生产种子：
 
@@ -158,7 +169,7 @@ python scripts/sync_init_data.py
 python scripts/sync_init_data.py --check
 ```
 
-`init_data.sql` 为生成文件，应提交到仓库供部署直接执行。新增迁移脚本不能替代上述汇总。`BootstrapDataIntegrationTest` 验证空库初始化、重复执行、开发数据归属、三类角色菜单和真实租户开通；设置 `SALON_TEST_DB_URL/USER/PASSWORD` 后运行 `mvn -pl hair-salon-service -am test`，只操作随机临时 schema。
+`init_data.sql` 为生成文件，应提交到仓库供部署直接执行。维护 `sql/update.sql` 不能替代上述完整文件同步；没有种子变更时，校验 `data.sql/init_data.sql` 一致即可。`BootstrapDataIntegrationTest` 验证空库初始化、重复执行、开发数据归属、三类角色菜单和真实租户开通；设置 `SALON_TEST_DB_URL/USER/PASSWORD` 后运行 `mvn -pl hair-salon-service -am test`，只操作随机临时 schema。
 
 ## 依赖关系
 

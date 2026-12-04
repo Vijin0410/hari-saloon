@@ -22,5 +22,5 @@
 
 已有数据库执行 sql/migrate-member-level-defaults.sql。
 脚本保留等级 ID、会员归属和上传图片，仅重配标准默认等级，并为现有租户补充两种新增等级。
-新建库使用 schema.sql 与 data.sql；开通租户按会员等级同步选项复制默认租户配置，
+新建生产库使用 schema.sql 与 init_data.sql，开发空库使用 schema.sql 与 data.sql；开通租户按会员等级同步选项复制默认租户配置，
 复制内置模板与活动分类，不跨租户复制上传图片对象键。

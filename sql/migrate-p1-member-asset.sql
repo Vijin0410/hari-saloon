@@ -1,5 +1,5 @@
 -- ===== P1 会员资产闭环迁移（存量库手工执行，幂等）=====
--- 对应 docs/p1-member-asset-ddl.md §3
+-- P1历史说明已压缩至 docs/archive/completed-work-2026.md；当前完整结构见 boot/schema.sql。
 -- 执行前请备份；执行后校验 salon_member.level_id / salon_member_balance / salon_member_level 等表
 -- 注：sql.init.mode=never 时 Spring Boot 不自动执行 schema.sql/data.sql，存量库须手工跑本脚本
 

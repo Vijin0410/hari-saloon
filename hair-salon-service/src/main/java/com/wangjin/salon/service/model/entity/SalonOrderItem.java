@@ -37,6 +37,8 @@ public class SalonOrderItem extends BaseTenantEntity<Long> {
     private BigDecimal discountRate;
     /** 行小计（price×quantity×discount_rate） */
     private BigDecimal subtotal;
+    /** 是否计算提成快照（1=是 0=否；历史空值沿用原计提规则） */
+    private Integer commissionable;
     /** 主服务人员ID（关联sys_user） */
     private Long staffId;
     /** 助理ID（关联sys_user） */

@@ -600,7 +600,7 @@ public class OrderServiceImpl implements OrderService {
         if (form.getMemberId() != null) {
             Assert.notNull(member, "会员不存在");
         }
-        SalonMemberLevel level = member == null || member.getLevelId() == null ? null : levelMapper.selectById(member.getLevelId());
+        SalonMemberLevel level = activeLevelOf(member);
         List<SalonOrderItem> result = new ArrayList<>(form.getItems().size());
         for (OrderSaveForm.OrderItemForm itemForm : form.getItems()) {
             if (itemForm.getPrice().signum() < 0) {
@@ -624,6 +624,7 @@ public class OrderServiceImpl implements OrderService {
                 Assert.notNull(service, "服务项目不存在");
                 Assert.isTrue(service.getStatus() == 1, "服务项目已停用：" + service.getName());
                 item.setItemName(service.getName());
+                item.setCommissionable(service.getCommissionable());
                 BigDecimal unit = service.getStandardPrice();
                 if (member != null && service.getMemberPrice() != null) {
                     unit = service.getMemberPrice();
@@ -635,6 +636,7 @@ public class OrderServiceImpl implements OrderService {
                 Assert.notNull(goods, "商品不存在");
                 Assert.isTrue(goods.getStatus() == 1, "商品已停用：" + goods.getName());
                 item.setItemName(goods.getName());
+                item.setCommissionable(goods.getCommissionable());
                 item.setUnitPrice(goods.getSalePrice());
                 rate = rowRate(goods.getDiscountable(), level == null ? null : level.getGoodsDiscount());
             } else {
@@ -680,11 +682,15 @@ public class OrderServiceImpl implements OrderService {
     }
 
     private BigDecimal pointRateOf(SalonMember member) {
-        if (member.getLevelId() == null) {
-            return BigDecimal.ONE;
-        }
-        SalonMemberLevel level = levelMapper.selectById(member.getLevelId());
+        SalonMemberLevel level = activeLevelOf(member);
         return level != null && level.getPointRate() != null ? level.getPointRate() : BigDecimal.ONE;
+    }
+
+    /** 新定价/支付奖励仅采用启用等级；已存行价及已开始支付的快照保持不变。 */
+    private SalonMemberLevel activeLevelOf(SalonMember member) {
+        if (member == null || member.getLevelId() == null) return null;
+        SalonMemberLevel level = levelMapper.selectById(member.getLevelId());
+        return level != null && Integer.valueOf(1).equals(level.getStatus()) ? level : null;
     }
 
     private void insertItems(Long orderId, List<SalonOrderItem> items) {

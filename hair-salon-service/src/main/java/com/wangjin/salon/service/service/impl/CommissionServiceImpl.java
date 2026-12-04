@@ -78,6 +78,8 @@ public class CommissionServiceImpl implements CommissionService {
         if (recordMapper.selectCount(Wrappers.<SalonCommissionRecord>lambdaQuery().eq(SalonCommissionRecord::getSourceId, orderId).ne(SalonCommissionRecord::getSourceType, "RECHARGE")) > 0) return;
         LocalDate date = order.getPaidTime() == null ? today() : order.getPaidTime().toLocalDate();
         for (SalonOrderItem item : itemMapper.selectList(Wrappers.<SalonOrderItem>lambdaQuery().eq(SalonOrderItem::getOrderId, orderId).orderByAsc(SalonOrderItem::getId))) {
+            // 只看成交行快照；后续修改项目开关不能改变历史计提资格。历史空值保留旧规则。
+            if (Integer.valueOf(0).equals(item.getCommissionable())) continue;
             String type = item.getItemType() == 1 ? "SERVICE" : "GOODS";
             SalonCommissionRule rule = match(order.getStoreId(), type, item.getStaffId(), item.getItemId(), date);
             BigDecimal assistant = item.getAssistantId() == null || rule == null ? BigDecimal.ZERO : nz(rule.getAssistantShare());

@@ -1000,6 +1000,8 @@ CREATE TABLE IF NOT EXISTS salon_order_item (
 );
 CREATE INDEX IF NOT EXISTS idx_salon_order_item_order ON salon_order_item (tenant_id, order_id) WHERE deleted = 0;
 COMMENT ON TABLE salon_order_item IS '订单明细（服务/商品行 + 服务人员绑定）';
+ALTER TABLE salon_order_item ADD COLUMN IF NOT EXISTS commissionable int4;
+COMMENT ON COLUMN salon_order_item.commissionable IS '是否计算提成快照（1=是 0=否；历史空值沿用原计提规则）';
 COMMENT ON COLUMN salon_order_item.id IS '明细ID';
 COMMENT ON COLUMN salon_order_item.tenant_id IS '租户ID';
 COMMENT ON COLUMN salon_order_item.order_id IS '订单ID';

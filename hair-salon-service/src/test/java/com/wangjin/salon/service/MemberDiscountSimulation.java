@@ -43,10 +43,11 @@ public final class MemberDiscountSimulation {
     private long member, level;
     private BigDecimal expectedServiceRate=m("0.9"),expectedGoodsRate=m("0.8");
     private final long store, service, noDiscount, memberPrice, secondService, goods;
-    private static final LocalDate START = LocalDate.of(2026,10,1), END = LocalDate.of(2026,12,1);
+    private final LocalDate start, end;
 
-    private MemberDiscountSimulation(AnnotationConfigApplicationContext context, SimulationSupport.Dataset data, Path output) {
+    private MemberDiscountSimulation(AnnotationConfigApplicationContext context, SimulationSupport.Dataset data, Path output, LocalDate start) {
         this.context=context; this.data=data; this.output=output; runId=output.getFileName().toString();
+        this.start=start; this.end=start.plusMonths(2);
         db=new JdbcTemplate(context.getBean(DataSource.class));
         store=data.storeIds().get(0); service=data.serviceIds().get(2); noDiscount=data.serviceIds().get(3);
         memberPrice=data.serviceIds().get(4); secondService=data.serviceIds().get(5); goods=data.goodsIds().get(0);
@@ -58,15 +59,22 @@ public final class MemberDiscountSimulation {
     }
     public static void main(String[] args) throws Exception {
         execute(env("SALON_SIM_DB_URL"),env("SALON_SIM_DB_USER"),env("SALON_SIM_DB_PASSWORD"),
-                env("SALON_DISCOUNT_TENANT"),env("SALON_DISCOUNT_PASSWORD"),Path.of(env("SALON_DISCOUNT_OUTPUT")));
+                env("SALON_DISCOUNT_TENANT"),env("SALON_DISCOUNT_PASSWORD"),Path.of(env("SALON_DISCOUNT_OUTPUT")),
+                LocalDate.parse(System.getenv().getOrDefault("SALON_DISCOUNT_START_DATE","2026-10-01")));
     }
     private static String env(String name) { return Objects.requireNonNull(System.getenv(name),name); }
     public static void execute(String url,String user,String password,String tenant,String loginPassword,Path output) throws Exception {
+        execute(url,user,password,tenant,loginPassword,output,LocalDate.of(2026,10,1));
+    }
+    public static void execute(String url,String user,String password,String tenant,String loginPassword,Path output,LocalDate start) throws Exception {
+        if(start.getDayOfMonth()!=1 || start.plusMonths(2).isAfter(LocalDate.now(ZoneId.of("Asia/Shanghai")))) {
+            throw new IllegalArgumentException("业务起始日须为历史月份首日，且两个月后的退款日不能晚于今天");
+        }
         Files.createDirectories(output);
         try(var context=SimulationSupport.createContext(url,user,password)) {
-            var seedTime=LocalDateTime.of(2026,9,1,9,0);
-            var data=SimulationTime.at(seedTime,()->SimulationSupport.seed(context,tenant,loginPassword));
-            var simulation=new MemberDiscountSimulation(context,data,output);
+            var seedTime=start.minusMonths(1).atTime(9,0);
+            var data=SimulationTime.at(seedTime,()->SimulationSupport.seed(context,tenant,loginPassword,start));
+            var simulation=new MemberDiscountSimulation(context,data,output,start);
             simulation.run();
         } finally { UserContext.clear(); }
     }
@@ -91,7 +99,7 @@ public final class MemberDiscountSimulation {
         eq("rejected/"+name,true,rejected);
     }
     private void test(String id,Runnable action){
-        scenario=id; member=data.memberIds().get(caseIndex);time=START.plusDays(caseIndex++).atTime(10,0);
+        scenario=id; member=data.memberIds().get(caseIndex);time=start.plusDays(caseIndex++).atTime(10,0);
         expectedServiceRate=m("0.9");expectedGoodsRate=m("0.8");
         login(data.tenantId(),data.adminId(),"TENANT_ADMIN");
         int before=comparisons.size();
@@ -101,7 +109,7 @@ public final class MemberDiscountSimulation {
             f.setLevelType("ACTIVITY");f.setCardTemplate("lilac");f.setServiceDiscount(m("0.90"));f.setGoodsDiscount(m("0.80"));
             f.setPointRate(m("1.20"));f.setRechargeGiftRate(BigDecimal.ZERO);f.setStatus(1);f.setSort(1000+caseIndex);
             level=at(()->bean(MemberLevelService.class).save(f));
-            db.update("UPDATE salon_member SET level_id=? WHERE id=? AND tenant_id=?",level,member,data.tenantId());
+            db.update("UPDATE salon_member SET level_id=?,remark=? WHERE id=? AND tenant_id=?",level,"会员优惠验收场景 "+id,member,data.tenantId());
             inputs.add(Map.of("scenarioId",id,"memberId",member,"levelId",level,"time",time,"serviceDiscount","0.90","goodsDiscount","0.80","pointRate","1.20"));
             action.run();
             coverage.put(id,comparisons.subList(before,comparisons.size()).stream().allMatch(c->Boolean.TRUE.equals(c.get("passed")))?"PASS":"FAIL");
@@ -289,8 +297,9 @@ public final class MemberDiscountSimulation {
             test("B24-settled-commission-refund",this::settledRefund);
             scenario="REPORT-all-dates-stores";
             login(data.tenantId(),data.adminId(),"TENANT_ADMIN");
-            for(Long storeId:Arrays.asList(null,store,data.storeIds().get(1)))for(LocalDate[] range:List.of(new LocalDate[]{START,END},new LocalDate[]{START,LocalDate.of(2026,10,31)},new LocalDate[]{LocalDate.of(2026,11,1),END})){
+            for(Long storeId:Arrays.asList(null,store,data.storeIds().get(1)))for(LocalDate[] range:List.of(new LocalDate[]{start,end},new LocalDate[]{start,start.plusMonths(1).minusDays(1)},new LocalDate[]{start.plusMonths(1),end})){
                 var r=report(range[0],range[1],storeId);ledger.compareReport("store="+storeId+"/"+range[0]+"/"+range[1],range[0],range[1],storeId,r);
+                json.writerWithDefaultPrettyPrinter().writeValue(output.resolve("finance-"+(storeId==null?"all":storeId)+"-"+range[0]+"-"+range[1]+".json").toFile(),r);
             }
             for(var c:ledger.comparisons())eq(c.scope()+"/"+c.metric(),c.expected(),c.actual());
         }finally{write();}
@@ -299,7 +308,8 @@ public final class MemberDiscountSimulation {
     private void scan(){
         points(1000);
         // 只构造不可用的本地支付配置；渠道HTTP由已有模拟桩截断。
-        db.update("INSERT INTO salon_tenant_pay_config(id,tenant_id,channel,settle_type,status,enabled) VALUES(?,?,'wxpay','self_merchant','active',1)",8000000L+caseIndex,data.tenantId());
+        var config=new SalonTenantPayConfig();config.setChannel("wxpay");config.setSettleType("self_merchant");config.setStatus("active");config.setEnabled(1);
+        bean(SalonTenantPayConfigMapper.class).insert(config);
         PayChannel channel=context.getBean("simulationWechat",PayChannel.class);
         doReturn("simulation-only-qr").when(channel).nativePrepay(any(),any());
         long id=save(member,"100","10","90",line(1,service,"100",1,false));
@@ -316,6 +326,7 @@ public final class MemberDiscountSimulation {
         eq("scan/oneReward",1,number("SELECT count(*) FROM salon_member_point_log WHERE biz_id=? AND change_type=1",id));
         dailyFinance("80","90","10","80","80");
         settings.setPointsEnabled(true);bean(MemberSettingsService.class).update(settings);
+        config.setEnabled(0);bean(SalonTenantPayConfigMapper.class).updateById(config);
     }
     private void upgrade(){
         db.update("UPDATE salon_member_level SET level_type='REGULAR',level_no=600,upgrade_threshold=0 WHERE id=?",level);
@@ -333,7 +344,7 @@ public final class MemberDiscountSimulation {
         login(data.tenantId(),data.adminId(),"TENANT_ADMIN");
     }
     private void crossMonth(){
-        time=LocalDateTime.of(2026,11,30,10,0);long id=anchor(false);
+        time=end.minusDays(1).atTime(10,0);long id=anchor(false);
         var form=new DailySettlementForm();form.setStoreId(store);form.setBusinessDate(time.toLocalDate());form.setRemark("会员优惠验收不可变快照");
         time=time.plusDays(1);long daily=at(()->bean(FinanceService.class).settle(form));
         var snapshot=bean(FinanceService.class).detail(daily).getSnapshot();
@@ -349,19 +360,23 @@ public final class MemberDiscountSimulation {
         money("daily/snapshotStill80","80",bean(FinanceService.class).detail(daily).getSnapshot().getSummary().getConsumptionAmount());
     }
     private void settledRefund(){
-        time=LocalDateTime.of(2026,11,29,10,0);long id=anchor(false);
-        time=LocalDateTime.of(2026,12,1,12,0);
-        for(long record:db.queryForList("SELECT id FROM salon_commission_record WHERE tenant_id=? AND store_id=? AND period='2026-11' AND status='PENDING' AND settlement_id IS NULL",Long.class,data.tenantId(),store))atRun(()->bean(CommissionService.class).confirm(record));
-        var f=new CommissionSettlementForm();f.setStoreId(store);f.setPeriod("2026-11");f.setReason("优惠测试月结后退款");at(()->bean(CommissionService.class).settle(f));
+        time=end.minusDays(2).atTime(10,0);long id=anchor(false);
+        time=end.atTime(12,0);String period=YearMonth.from(end.minusDays(1)).toString();
+        for(long record:db.queryForList("SELECT id FROM salon_commission_record WHERE tenant_id=? AND store_id=? AND period=? AND status='PENDING' AND settlement_id IS NULL",Long.class,data.tenantId(),store,period))atRun(()->bean(CommissionService.class).confirm(record));
+        var f=new CommissionSettlementForm();f.setStoreId(store);f.setPeriod(period);f.setReason("优惠测试月结后退款");at(()->bean(CommissionService.class).settle(f));
         String original=db.queryForObject("SELECT json_agg(r ORDER BY id)::text FROM salon_commission_record r WHERE source_id=? AND direction='ACCRUAL'",String.class,id);
         refund(id,"80",1000,96,"0","0");
         eq("settled/originalUnchanged",original,db.queryForObject("SELECT json_agg(r ORDER BY id)::text FROM salon_commission_record r WHERE source_id=? AND direction='ACCRUAL'",String.class,id));
-        money("settled/newAdjustment","-18",amount("SELECT SUM(commission_amount) FROM salon_commission_record WHERE source_id=? AND direction='REFUND' AND period='2026-12' AND settlement_id IS NULL",id));
+        money("settled/newAdjustment","-18",amount("SELECT SUM(commission_amount) FROM salon_commission_record WHERE source_id=? AND direction='REFUND' AND period=? AND settlement_id IS NULL",id,YearMonth.from(end).toString()));
     }
     private void write() throws Exception {
         Files.createDirectories(output);var failures=comparisons.stream().filter(c->!Boolean.TRUE.equals(c.get("passed"))).toList();
+        json.writerWithDefaultPrettyPrinter().writeValue(output.resolve("dataset.json").toFile(),data);
+        json.writerWithDefaultPrettyPrinter().writeValue(output.resolve("ledger-events.json").toFile(),ledger.events());
         for(var pair:Map.of("scenario-inputs.json",inputs,"expected-orders.json",expected,"comparisons.json",comparisons,"differences.json",failures).entrySet())json.writerWithDefaultPrettyPrinter().writeValue(output.resolve(pair.getKey()).toFile(),pair.getValue());
-        json.writerWithDefaultPrettyPrinter().writeValue(output.resolve("run-summary.json").toFile(),Map.of("runId",runId,"tenantId",data.tenantId(),"status",failures.isEmpty()&&coverage.values().stream().allMatch("PASS"::equals)?"PASSED":"FAILED","scenarios",coverage.size(),"passedScenarios",coverage.values().stream().filter("PASS"::equals).count(),"comparisons",comparisons.size(),"differences",failures.size(),"skipped",0));
+        var summary=new LinkedHashMap<String,Object>();summary.put("runId",runId);summary.put("tenantId",data.tenantId());summary.put("startDate",start.toString());summary.put("endDate",end.toString());
+        summary.put("status",failures.isEmpty()&&coverage.values().stream().allMatch("PASS"::equals)?"PASSED":"FAILED");summary.put("scenarios",coverage.size());summary.put("passedScenarios",coverage.values().stream().filter("PASS"::equals).count());summary.put("comparisons",comparisons.size());summary.put("differences",failures.size());summary.put("skipped",0);
+        json.writerWithDefaultPrettyPrinter().writeValue(output.resolve("run-summary.json").toFile(),summary);
         var md=new StringBuilder("# 会员优惠执行覆盖\n\n真实Service + PostgreSQL + 事务 + 租户过滤；仅外部边界为桩。\n\n| 场景 | 结果 |\n|---|---|\n");coverage.forEach((k,v)->md.append('|').append(k).append('|').append(v).append("|\n"));
         md.append("\nHTTP/JWT、浏览器页面验收未执行；Service权限不能替代HTTP权限结论。详见仓库执行记录。\n");Files.writeString(output.resolve("coverage.md"),md);
         var csv=new StringBuilder("runId,scenarioId,metric,expected,actual,delta,passed\n");for(var c:comparisons){csv.append(String.join(",",List.of("runId","scenarioId","metric","expected","actual","delta","passed").stream().map(k->"\""+Objects.toString(c.get(k),"<null>").replace("\"","\"\"")+"\"").toList())).append('\n');}Files.writeString(output.resolve("comparisons.csv"),csv);

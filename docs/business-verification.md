@@ -45,6 +45,10 @@
 python scripts/run_member_discount_simulation.py
 # 原无折扣基准，仍使用本次独立schema/输出目录
 python scripts/run_member_discount_simulation.py --baseline
+# 历史月份：所有活动、规则、支付和跨月退款日期一起平移
+python scripts/run_member_discount_simulation.py --start-date 2026-07-01
+# 上述同版本/日期隔离验收通过后持久化到新租户（重复编码拒绝）
+python scripts/run_member_discount_simulation.py --persist --tenant-code discount_history_202607_20261204 --start-date 2026-07-01
 # 当前public历史完整性与当前源码财务SQL的只读核查
 python scripts/audit_member_discount_data.py
 ```
@@ -52,6 +56,7 @@ python scripts/audit_member_discount_data.py
 - 复用真实Service、Mapper、事务、租户过滤；缓存、文件与外部渠道使用桩，禁止真实扣费。业务日期按Asia/Shanghai固定，不改系统时钟。
 - 原 `ProductionSimulation` 无折扣seed和原 `target/business-simulation/persistent/` 保留；每次唯一输出，不用原 `--finalize`。优惠场景独立会员/专用ACTIVITY档，避免升级、积分、欠账相互影响。
 - `--persist --tenant-code <唯一编码>` 仅在同源码隔离验收通过且现有schema已升级时允许，重复编码拒绝；凭证仅在忽略目录。此参数不会自动部署SQL或重启服务。
+- `--start-date`须为历史月份首日，两个月后的首日是跨期退款结束日且不能晚于今天；持久化前的隔离验收还须匹配同一日期范围。未传参数仍用原2026-10-01—12-01。活动/提成生效、建档、支付/退款和月结一起使用相应业务时间，不只回写订单日期。
 - 默认结果位于 `hair-salon-service/target/business-simulation/member-discount/<runId>/`，包含输入、预期订单、JSON/CSV对比、差异、覆盖、日志和汇总。非空差异退出非0；看覆盖与实际执行数，不能只看空差异或BUILD SUCCESS。
 - 货币期望使用十进制字符串/BigDecimal，独立于生产计价、资金分配、财报与提成算法。逐单/逐行检查折前、优惠、折后、积分、实收，并核对资产/退款/提成及财报；null与0不同。
 
@@ -82,4 +87,13 @@ git diff --check
 
 2026-12-02只读审计发现YUMEI旧租户6笔储值消费缺分摊，涉及401.14元面额；两个旧租户共12笔成功充值缺批次。这是本金/赠送和收入追溯缺口，401.14不是已确认漏记收入，未按现规则补造旧账。原验收租户679笔支付/储值守恒、90笔充值批次检查无差异。渠道费未知引起净收入null/待确认是正确状态。
 
-`sql/update.sql`的2026-12-04区块（原12-02变更）尚未在本轮应用到public，也未重启业务进程。部署新提成快照代码前须先执行相应区块，再同版部署前后端。HTTP/JWT、当前在线页面与真实商户支付验收仍须独立完成；源码测试不能证明运行中页面已修复。
+2026-12-02验收及12-04文档整理时未向public应用SQL/重启；本次12-04持久化前复查，company测试库已有提成快照字段及对应注释，无需新增结构SQL。本次仍未重启服务，但已用新账号在当前8081后端验证登录、财报、锚点订单详情及提成读取；未做浏览器逐页点击或真实平台支付验收。
+
+## 2026-12-04已持久化的历史优惠数据
+
+- 租户：`discount_history_202607_20261204`，显示名“会员优惠联动验收·2026-07”；管理员`accept_admin`。前端`http://127.0.0.1:5173/`，选择该租户，经营报表/财务日期2026-07-01—09-01，主要交易在湖滨店。
+- 2店、10账号、70会员、48订单（44成功/已退款、4待支付）、4充值、11退款、86提成、1月结/1日结。跨期退款在9月1日，原验收租户保持不变。
+- 持久化批次`20261204_173858_6806a905fc`：38场景、5314比较、0差异；前置隔离批次`20261204_173741_8763588303`同结果。不同月份的补零趋势天数会改变比较项数。
+- 完整范围消费原实收3552.19、资金退款720.00、消费净额2832.19；费前消费收入2814.80、已确认净收入2734.80、待确认80.00（扫码桩未确认费用）。不能把消费净额当净收入。
+- 输出在`hair-salon-service/target/business-simulation/member-discount/20261204_173858_6806a905fc/`；查看`observation-guide.md`获取月份与订单定位，`accounts.local.json`保存本机密码，禁止提交凭证。`http-verification.json`及分月/订单/提成JSON保存当前HTTP核对。
+- 原3租户46张带租户字段表的前后内容指纹无变化，原persistent文件指纹一致。默认日期JUnit入口另行复验通过；历史验证见年度摘要。

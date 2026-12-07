@@ -200,7 +200,14 @@ public final class SimulationSupport {
 
     /** 建立一个全新租户及静态资料；若编码已存在立即拒绝，不覆盖或清除历史资料。 */
     public static Dataset seed(AnnotationConfigApplicationContext context, String tenantCode, String password) {
+        return seed(context, tenantCode, password, LocalDate.of(2026, 10, 1));
+    }
+
+    /** 历史模拟使活动和提成规则从同一业务起始日生效；旧基准入口日期保持不变。 */
+    public static Dataset seed(AnnotationConfigApplicationContext context, String tenantCode, String password,
+                               LocalDate businessStart) {
         Objects.requireNonNull(context, "context");
+        Objects.requireNonNull(businessStart, "businessStart");
         if (tenantCode == null || !tenantCode.matches("[a-zA-Z0-9_]{1,64}")) {
             throw new IllegalArgumentException("验收租户编码必须为1至64位字母数字或下划线");
         }
@@ -211,14 +218,15 @@ public final class SimulationSupport {
         if (tenants.count(Wrappers.<SysTenant>lambdaQuery().eq(SysTenant::getCode, tenantCode)) != 0) {
             throw new IllegalStateException("验收租户编码已经存在，拒绝覆盖：" + tenantCode);
         }
-        return context.getBean(TransactionTemplate.class).execute(status -> seedInTransaction(context, tenantCode, password));
+        return context.getBean(TransactionTemplate.class).execute(status -> seedInTransaction(context, tenantCode, password, businessStart));
     }
 
-    private static Dataset seedInTransaction(AnnotationConfigApplicationContext context, String code, String password) {
+    private static Dataset seedInTransaction(AnnotationConfigApplicationContext context, String code, String password, LocalDate businessStart) {
         SysTenantService tenants = context.getBean(SysTenantService.class);
         TenantForm tenant = new TenantForm();
         tenant.setCode(code);
-        tenant.setName(code.contains("control") ? "验收对照品牌" : "星禾美发·业务验收");
+        tenant.setName(code.contains("control") ? "验收对照品牌" : code.startsWith("discount")
+                ? "会员优惠联动验收·" + java.time.YearMonth.from(businessStart) : "星禾美发·业务验收");
         tenant.setContact("验收管理员");
         tenant.setAdminUsername("accept_admin");
         tenant.setAdminNickname("验收租户管理员");
@@ -347,14 +355,14 @@ public final class SimulationSupport {
             goodsIds.add(id); goodsPrices.put(id, goods.getSalePrice());
         }
         List<Long> ruleIds = List.of(
-                publishRule(context, "服务劳动提成20%", "SERVICE", "PERCENT", "0.20", "0.20"),
-                publishRule(context, "商品每件提成5元", "GOODS", "FIXED", "5.00", "0"),
-                publishRule(context, "充值销售提成2%", "RECHARGE", "PERCENT", "0.02", "0"));
+                publishRule(context, "服务劳动提成20%", "SERVICE", "PERCENT", "0.20", "0.20", businessStart),
+                publishRule(context, "商品每件提成5元", "GOODS", "FIXED", "5.00", "0", businessStart),
+                publishRule(context, "充值销售提成2%", "RECHARGE", "PERCENT", "0.02", "0", businessStart));
         List<Long> activities = new ArrayList<>();
-        activities.add(publishActivity(context, "充500送50", "500", "50", null));
-        activities.add(publishActivity(context, "充1000送200", "1000", "200", null));
-        activities.add(publishActivity(context, "充2000送500（赠送冻结3天）", "2000", "500", 3));
-        activities.add(publishActivity(context, "充3000送600", "3000", "600", null));
+        activities.add(publishActivity(context, "充500送50", "500", "50", null, businessStart));
+        activities.add(publishActivity(context, "充1000送200", "1000", "200", null, businessStart));
+        activities.add(publishActivity(context, "充2000送500（赠送冻结3天）", "2000", "500", 3, businessStart));
+        activities.add(publishActivity(context, "充3000送600", "3000", "600", null, businessStart));
         return new Dataset(tenantId, adminId, storeIds, List.copyOf(managers), List.copyOf(staff),
                 List.copyOf(assistants), cross, List.copyOf(members), List.copyOf(serviceIds),
                 List.copyOf(goodsIds), List.copyOf(activities), ruleIds, Map.copyOf(roleIds),
@@ -378,19 +386,19 @@ public final class SimulationSupport {
     }
 
     private static long publishRule(AnnotationConfigApplicationContext context, String name, String source,
-                                    String mode, String value, String assistantShare) {
+                                    String mode, String value, String assistantShare, LocalDate businessStart) {
         CommissionRuleForm rule = new CommissionRuleForm();
         rule.setName(name); rule.setSourceType(source); rule.setMode(mode); rule.setBasis("LABOR");
         if ("FIXED".equals(mode)) rule.setFixedAmount(new BigDecimal(value));
         else rule.setRate(new BigDecimal(value));
         rule.setAssistantShare(new BigDecimal(assistantShare)); rule.setRefundClawback(1);
-        rule.setStartDate(LocalDate.of(2026, 10, 1));
+        rule.setStartDate(businessStart);
         CommissionService service = context.getBean(CommissionService.class);
         long id = service.createRule(rule); service.publishRule(id); return id;
     }
 
     private static long publishActivity(AnnotationConfigApplicationContext context, String name,
-                                        String threshold, String gift, Integer frozenDays) {
+                                        String threshold, String gift, Integer frozenDays, LocalDate businessStart) {
         RechargeActivityForm activity = new RechargeActivityForm();
         activity.setName(name); activity.setThresholdAmount(new BigDecimal(threshold));
         activity.setGiftMode("FIXED"); activity.setGiftAmount(new BigDecimal(gift));
@@ -398,7 +406,7 @@ public final class SimulationSupport {
         activity.setFreezeDays(frozenDays); activity.setPrincipalUsableWhenFrozen(1);
         activity.setGiftIndependentUse(1); activity.setNearExpiryPriority(1);
         activity.setAllowMemberDiscount(1); activity.setAllowPoints(1); activity.setAllowOtherDiscount(1);
-        activity.setStartTime(LocalDateTime.of(2026, 10, 1, 0, 0)); activity.setStatus(1);
+        activity.setStartTime(businessStart.atStartOfDay()); activity.setStatus(1);
         activity.setSort(new BigDecimal(threshold).intValueExact());
         RechargeActivityService service = context.getBean(RechargeActivityService.class);
         long id = service.save(activity); service.publish(id); return id;

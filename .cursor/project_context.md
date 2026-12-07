@@ -1,5 +1,11 @@
 # 项目上下文记忆
 
+## 历史优惠测试数据持久化（2026-12-04）
+
+- `run_member_discount_simulation.py --start-date YYYY-MM-01`整体平移优惠场景日期（含活动/提成生效、建档、跨月退款/月结），默认Oct—Dec不变；持久化前强制同源码指纹+同日期范围的隔离验收，不再允许用无折扣baseline代替。模拟支付配置执行后停用，避免持久fixture被当真实渠道使用。
+- company测试库新增租户`discount_history_202607_20261204`，名称“会员优惠联动验收·2026-07”，主账号`accept_admin`；2026-07-01—09-01，48订单/44成功或已退、4充值、11退款、86提成、1月结/1日结。输出`target/business-simulation/member-discount/20261204_173858_6806a905fc/`（service模块）；密码仅该目录accounts.local.json，观察说明在observation-guide.md。
+- 隔离及持久两次38场景/5314比较0差异；当前8081真实登录/分月财报/订单锚点/提成HTTP核对通过，原3租户46表指纹无变。company结构已有快照列与中文注释，本次无新增SQL/未重启进程；旧其他环境部署边界仍按计划，不代表真实平台支付或浏览器逐页验收。
+
 ## 文档收口（2026-12-04）
 
 - 当前索引 `docs/README.md`；当前能力/未完事项仅在 `docs/hair-salon-implementation-plan.md`，测试命令/金额契约在 `docs/business-verification.md`。10份已完成任务/旧审查已压缩合并 `docs/archive/completed-work-2026.md`，原稿本机忽略备份见 `target/document-archive/20261204_165157/`（service模块）。

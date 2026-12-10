@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wangjin.salon.service.mapper.SalonCommissionRecordMapper">
+    <!-- PostgreSQL：租户拦截器仍生效；门店与本人范围全部由服务端传入，先过滤再聚合/分页。 -->
+    <sql id="scope">
+        FROM salon_commission_record r WHERE r.deleted=0
+        <if test="q.storeId != null">AND r.store_id=#{q.storeId}</if>
+        <if test="q.staffId != null">AND r.staff_id=#{q.staffId}</if>
+        <if test="q.period != null">AND r.period=#{q.period}</if>
+        <if test="q.sourceType != null">AND r.source_type=#{q.sourceType}</if>
+        <if test="q.status != null">AND r.status=#{q.status}</if>
+        <if test="self != null">AND r.staff_id=#{self}</if>
+        <if test="!scope.allStoreScope">
+            AND r.store_id IN (SELECT s.id FROM salon_store s WHERE s.deleted=0 AND (
+                s.create_by=#{scope.permissionUserId} OR EXISTS (
+                    SELECT 1 FROM salon_store_user su WHERE su.deleted=0 AND su.tenant_id=s.tenant_id
+                        AND su.store_id=s.id AND su.user_id=#{scope.permissionUserId})))
+        </if>
+    </sql>
+    <sql id="amounts">
+        COALESCE(SUM(r.face_amount),0) AS face_amount,
+        COALESCE(SUM(r.commission_amount),0) AS commission_amount,
+        COALESCE(SUM(r.commission_amount) FILTER (WHERE r.status='SETTLED'),0) AS settled_amount,
+        COUNT(*) FILTER (WHERE r.status NOT IN ('CONFIRMED','SETTLED')) AS pending_count,
+        COUNT(*) FILTER (WHERE r.commission_amount IS NULL) AS unpriced_count
+    </sql>
+    <select id="summary" resultType="com.wangjin.salon.service.model.vo.CommissionReportVO">
+        SELECT COUNT(*) AS total, <include refid="amounts"/> <include refid="scope"/>
+    </select>
+    <select id="groups" resultType="com.wangjin.salon.service.model.vo.CommissionGroupVO">
+        SELECT
+        <choose>
+            <when test="group == 'staff'">COALESCE(r.staff_id::text,'UNASSIGNED') AS key, MAX(r.staff_name) AS label,</when>
+            <when test="group == 'date'">r.business_date::text AS key, r.business_date::text AS label,</when>
+            <otherwise>r.source_type AS key, r.source_type AS label,</otherwise>
+        </choose>
+        COUNT(*) AS record_count, <include refid="amounts"/> <include refid="scope"/>
+        <choose>
+            <when test="group == 'staff'">GROUP BY r.staff_id ORDER BY commission_amount DESC, face_amount DESC, r.staff_id</when>
+            <when test="group == 'date'">GROUP BY r.business_date ORDER BY r.business_date</when>
+            <otherwise>GROUP BY r.source_type ORDER BY r.source_type</otherwise>
+        </choose>
+    </select>
+    <select id="records" resultType="com.wangjin.salon.service.model.vo.CommissionRecordVO">
+        SELECT r.id,r.store_id,r.staff_id,r.staff_name,r.source_type,r.source_id,r.source_no,
+            r.source_item_id,r.item_name,r.staff_role,r.face_amount,r.labor_basis,r.net_basis,
+            r.rule_id,r.rule_version,r.share,r.commission_amount,r.business_date,r.period,r.status,
+            r.direction,r.original_record_id,r.refund_id,r.settlement_id,r.reason
+        <include refid="scope"/>
+        <if test="id != null">AND r.id=#{id}</if>
+        ORDER BY r.business_date DESC,r.id DESC LIMIT #{limit} OFFSET #{offset}
+    </select>
+</mapper>

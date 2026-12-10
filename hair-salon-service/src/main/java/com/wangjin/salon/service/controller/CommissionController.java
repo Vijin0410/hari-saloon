@@ -27,6 +27,12 @@ public class CommissionController {
     public Result<Void> publish(@PathVariable Long id) { service.publishRule(id); return Result.success(); }
     @Operation(summary = "提成明细与汇总") @GetMapping("/report") @PreAuthorize("hasAuthority('biz:commission:list')")
     public Result<CommissionReportVO> report(@Valid CommissionQuery query) { return Result.success(service.report(query)); }
+    @Operation(summary = "导出绩效明细（最多10000条，沿用本人及门店范围）")
+    @GetMapping("/export") @PreAuthorize("hasAuthority('biz:commission:list')")
+    public Result<List<CommissionRecordVO>> export(@Valid CommissionQuery query) { return Result.success(service.exportRecords(query)); }
+    @Operation(summary = "绩效记录详情")
+    @GetMapping("/{id}/detail") @PreAuthorize("hasAuthority('biz:commission:list')")
+    public Result<CommissionRecordVO> detail(@PathVariable Long id) { return Result.success(service.detail(id)); }
     @Operation(summary = "确认提成") @PostMapping("/{id}/confirm") @PreAuthorize("hasAuthority('biz:commission:confirm')") @PreventDuplicateResubmit
     public Result<Void> confirm(@PathVariable Long id) { service.confirm(id); return Result.success(); }
     @Operation(summary = "提成月结") @PostMapping("/settlements/add") @PreAuthorize("hasAuthority('biz:commission:settle')") @PreventDuplicateResubmit

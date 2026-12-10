@@ -15,6 +15,8 @@ public interface CommissionService {
     void reverseRecharge(Long rechargeRefundId);
     void correctStaff(Long orderId, String reason);
     CommissionReportVO report(CommissionQuery query);
+    List<CommissionRecordVO> exportRecords(CommissionQuery query);
+    CommissionRecordVO detail(Long id);
     void confirm(Long recordId);
     Long settle(CommissionSettlementForm form);
 }

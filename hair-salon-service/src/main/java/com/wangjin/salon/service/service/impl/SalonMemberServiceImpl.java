@@ -20,6 +20,7 @@ import com.wangjin.salon.service.model.entity.SalonMemberTag;
 import com.wangjin.salon.service.model.entity.SalonMemberTagRel;
 import com.wangjin.salon.service.model.entity.SalonStore;
 import com.wangjin.salon.service.model.form.MemberForm;
+import com.wangjin.salon.service.model.form.MemberUpdateForm;
 import com.wangjin.salon.service.model.query.MemberPageQuery;
 import com.wangjin.salon.service.model.vo.MemberDetailVO;
 import com.wangjin.salon.service.model.vo.MemberPageVO;
@@ -127,15 +128,16 @@ public class SalonMemberServiceImpl extends ServiceImpl<SalonMemberMapper, Salon
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public boolean updateMember(Long id, MemberForm form) {
-        SalonMember exist = this.getById(id);
+    public boolean updateMember(Long id, MemberUpdateForm form) {
+        SalonMember exist = this.getOne(Wrappers.<SalonMember>lambdaQuery().eq(SalonMember::getId, id).last("FOR UPDATE"));
         Assert.notNull(exist, "Member not found");
         storePermissionService.assertStoreAccessible(exist.getStoreId(), "No permission for this store member");
-        assertStoreAssignable(form.getStoreId());
-
-        SalonMember entity = memberConverter.form2Entity(form);
-        entity.setId(id);
-        return this.updateById(entity);
+        if (form.getStoreId().isPresent()) assertStoreAssignable(form.getStoreId().get());
+        SalonMember editable = memberConverter.editable(exist);
+        memberConverter.merge(form, editable);
+        return this.update(editable, Wrappers.<SalonMember>lambdaUpdate()
+                .eq(SalonMember::getId, id)
+                .set(form.getLevelId().isPresent() && form.getLevelId().get() == null, SalonMember::getLevelId, null));
     }
 
     @Override

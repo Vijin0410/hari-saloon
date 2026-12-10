@@ -84,14 +84,14 @@ function toMemberFormValues(d: MemberDetailVO): MemberFormValues {
 function toMemberPayload(v: MemberFormValues): MemberFormPayload {
   return {
     name: v.name.trim(),
-    phone: v.phone?.trim() || undefined,
+    phone: v.phone?.trim() || null,
     gender: v.gender,
-    birthday: v.birthday || undefined,
-    levelId: v.levelId || undefined,
-    source: v.source || undefined,
+    birthday: v.birthday || null,
+    levelId: v.levelId || null,
+    source: v.source || null,
     storeId: v.storeId,
     status: v.status,
-    remark: v.remark?.trim() || undefined,
+    remark: v.remark?.trim() || null,
   };
 }
 
@@ -115,6 +115,7 @@ function MemberFormDialog({
   onSaved: () => void;
 }) {
   const [loadingForm, setLoadingForm] = useState(false);
+  const [currentLevel, setCurrentLevel] = useState<{ id: string; name: string } | null>(null);
   const [submitLoading, setSubmitLoading] = useState(false);
   const {
     formState: { errors },
@@ -131,6 +132,7 @@ function MemberFormDialog({
       return;
     }
     if (mode === 'create') {
+      setCurrentLevel(null);
       reset(defaultMemberValues(storeOptions[0]?.value ?? ''));
       return;
     }
@@ -143,6 +145,7 @@ function MemberFormDialog({
       .detail(memberId)
       .then((d) => {
         if (active) {
+          setCurrentLevel(d.levelId == null ? null : { id: String(d.levelId), name: d.levelName || '原会员等级' });
           reset(toMemberFormValues(d));
         }
       })
@@ -209,16 +212,17 @@ function MemberFormDialog({
               <option value={2}>女</option>
             </Select>
           </Field>
-          <Field label="生日">
-            <Input type="date" {...register('birthday')} />
+          <Field label="生日" error={errors.birthday?.message}>
+            <Input invalid={Boolean(errors.birthday)} type="date" {...register('birthday')} />
           </Field>
           <Field label="会员等级">
             <Select {...register('levelId')}>
               <option value="">请选择等级</option>
+              {currentLevel && !levelOptions.some((option) => String(option.id) === currentLevel.id) ? <option value={currentLevel.id}>{currentLevel.name}（当前已停用或不可选）</option> : null}
               <MemberLevelOptions options={levelOptions} />
             </Select>
           </Field>
-          <Field label="来源">
+          <Field label="来源" error={errors.source?.message}>
             <Select {...register('source')}>
               <option value="">请选择来源</option>
               {sourceOptions.map((s) => (
@@ -244,8 +248,8 @@ function MemberFormDialog({
               <option value={0}>停用</option>
             </Select>
           </Field>
-          <Field className="md:col-span-2" label="备注">
-            <Input placeholder="会员备注（可选）" {...register('remark')} />
+          <Field className="md:col-span-2" label="备注" error={errors.remark?.message}>
+            <Input invalid={Boolean(errors.remark)} placeholder="会员备注（可选）" {...register('remark')} />
           </Field>
           <button className="hidden" type="submit" />
         </form>

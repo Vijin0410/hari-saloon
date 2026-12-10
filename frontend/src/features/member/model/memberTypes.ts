@@ -84,13 +84,13 @@ export interface MemberDetailVO {
 export interface MemberFormPayload {
   id?: EntityId;
   name: string;
-  phone?: string;
+  phone?: string | null;
   gender?: number;
-  birthday?: string;
-  levelId?: EntityId;
-  source?: string;
+  birthday?: string | null;
+  levelId?: EntityId | null;
+  source?: string | null;
   status?: number;
-  remark?: string;
+  remark?: string | null;
   storeId: EntityId;
 }
 

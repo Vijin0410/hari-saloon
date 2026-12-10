@@ -320,12 +320,45 @@ public class CommissionServiceImpl implements CommissionService {
         return user == null ? "待补归属" : user.getNickname() == null ? user.getUsername() : user.getNickname();
     }
 
-    @Override public CommissionReportVO report(CommissionQuery query) {
+    private Long reportSelf() {
+        boolean manager = SecurityUtils.isRoot() || SecurityUtils.getRoles().stream()
+                .anyMatch(r -> Set.of("TENANT_ADMIN", "STORE_MANAGER").contains(r));
+        if (!manager && SecurityUtils.getUserId() == null) throw new BizException("请先登录");
+        return manager ? null : SecurityUtils.getUserId();
+    }
+
+    private void checkReport(CommissionQuery query) {
         if (query.getStoreId() != null) storePermission.assertStoreAccessible(query.getStoreId(), "无权限查看该门店提成");
-        boolean manager = SecurityUtils.isRoot() || SecurityUtils.getRoles().stream().anyMatch(r -> Set.of("TENANT_ADMIN", "STORE_MANAGER").contains(r));
-        List<CommissionRecordVO> records = recordMapper.selectList(Wrappers.<SalonCommissionRecord>lambdaQuery().eq(query.getStoreId() != null, SalonCommissionRecord::getStoreId, query.getStoreId()).eq(query.getStaffId() != null, SalonCommissionRecord::getStaffId, query.getStaffId()).eq(query.getPeriod() != null, SalonCommissionRecord::getPeriod, query.getPeriod()).eq(query.getSourceType() != null, SalonCommissionRecord::getSourceType, query.getSourceType()).eq(query.getStatus() != null, SalonCommissionRecord::getStatus, query.getStatus()).orderByDesc(SalonCommissionRecord::getBusinessDate, SalonCommissionRecord::getId)).stream()
-                .filter(r -> manager ? storePermission.canAccessStore(r.getStoreId()) : Objects.equals(SecurityUtils.getUserId(), r.getStaffId())).map(converter::record2Vo).toList();
-        CommissionReportVO report = new CommissionReportVO(); report.setRecords(records); report.setFaceAmount(records.stream().map(r -> nz(r.getFaceAmount())).reduce(BigDecimal.ZERO, BigDecimal::add)); report.setCommissionAmount(records.stream().map(r -> nz(r.getCommissionAmount())).reduce(BigDecimal.ZERO, BigDecimal::add)); report.setPendingCount(records.stream().filter(r -> !Set.of("CONFIRMED", "SETTLED").contains(r.getStatus())).count()); report.setSettledAmount(records.stream().filter(r -> "SETTLED".equals(r.getStatus())).map(r -> nz(r.getCommissionAmount())).reduce(BigDecimal.ZERO, BigDecimal::add)); return report;
+        if (query.getPageNum() == null || query.getPageNum() < 1 || query.getPageSize() == null
+                || query.getPageSize() < 1 || query.getPageSize() > 1000) throw new BizException("分页参数不正确");
+    }
+
+    @Override public CommissionReportVO report(CommissionQuery query) {
+        checkReport(query);
+        var scope = storePermission.currentScope();
+        Long self = reportSelf();
+        CommissionReportVO report = recordMapper.summary(query, scope, self);
+        report.setRecords(recordMapper.records(query, scope, self,
+                (long) (query.getPageNum()-1)*query.getPageSize(), query.getPageSize(), null));
+        report.setSources(recordMapper.groups(query, scope, self, "source"));
+        report.setTrend(recordMapper.groups(query, scope, self, "date"));
+        report.setStaff(recordMapper.groups(query, scope, self, "staff"));
+        return report;
+    }
+
+    @Override public List<CommissionRecordVO> exportRecords(CommissionQuery query) {
+        checkReport(query);
+        var scope = storePermission.currentScope();
+        Long self = reportSelf();
+        List<CommissionRecordVO> rows = recordMapper.records(query, scope, self, 0, 10001, null);
+        if (rows.size() > 10000) throw new BizException("导出最多10000条，请缩小筛选范围");
+        return rows;
+    }
+
+    @Override public CommissionRecordVO detail(Long id) {
+        var rows = recordMapper.records(new CommissionQuery(), storePermission.currentScope(), reportSelf(), 0, 1, id);
+        if (rows.isEmpty()) throw new BizException("提成记录不存在或无权限查看");
+        return rows.get(0);
     }
 
     @Override @Transactional(rollbackFor = Exception.class)

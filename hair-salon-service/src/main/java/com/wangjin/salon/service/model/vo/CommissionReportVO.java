@@ -11,4 +11,9 @@ public class CommissionReportVO {
     @Schema(description = "应计提成合计") private BigDecimal commissionAmount;
     @Schema(description = "待处理数量") private Long pendingCount;
     @Schema(description = "已结算金额") private BigDecimal settledAmount;
+    @Schema(description = "筛选范围内明细总数") private Long total;
+    @Schema(description = "提成金额尚未确定的记录数") private Long unpricedCount;
+    @Schema(description = "服务、商品、充值分类汇总") private List<CommissionGroupVO> sources;
+    @Schema(description = "按业务日期汇总的趋势") private List<CommissionGroupVO> trend;
+    @Schema(description = "按应计提成降序的员工排行，包含退款与更正") private List<CommissionGroupVO> staff;
 }

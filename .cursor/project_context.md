@@ -1,5 +1,13 @@
 # 项目上下文记忆
 
+## 会员更新与绩效报表（2026-12-07）
+
+- 会员 `PUT /api/v1/members/{id}/update` 使用 `MemberUpdateForm + JsonNullable` 与注册模块，MapStruct合并可编辑字段，事务内锁定原记录；null清空/缺省保持，资产字段不参与写入。前端空值显式null，当前停用等级额外回显保留。新增仍用`MemberForm`。
+- 绩效`/report`增加分页和SQL完整范围聚合，分类汇总/日趋势/员工排行；`/export`最多10000条，`/{id}/detail`台账回钻，复用`biz:commission:list`，全部先按租户/门店/本人过滤。前端`CommissionReportPanels`、`CommissionDetailDrawer`、`commissionCsv`可复用；Long数量归一为number、ID保持字符串。
+- 本轮152后端/51前端、38场景5260比较、77项四角色HTTP通过，CSV实际下载/页面验证通过；8081已部署，原优惠租户7/8/9月提成合计不变。无DDL/种子或public迁移；本地MinIO自动建桶阻塞，运行进程跳过该检查，文件服务未验收。证据和入口见`docs/business-verification.md`。
+- SO/RC新单改用项目已有雪花编号，修复原3位随机尾号在同秒连续开单时撞号；旧单号不回写。真实渠道和旧账处置继续按当前计划。
+
+
 ## 历史优惠测试数据持久化（2026-12-04）
 
 - `run_member_discount_simulation.py --start-date YYYY-MM-01`整体平移优惠场景日期（含活动/提成生效、建档、跨月退款/月结），默认Oct—Dec不变；持久化前强制同源码指纹+同日期范围的隔离验收，不再允许用无折扣baseline代替。模拟支付配置执行后停用，避免持久fixture被当真实渠道使用。

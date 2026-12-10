@@ -66,17 +66,33 @@ export type MemberTagFormValues = z.infer<typeof memberTagFormSchema>;
  * 会员表单 schema。手机号可空但格式校验，所属门店必填。
  */
 export const memberFormSchema = z.object({
-  name: z.string().trim().min(1, '姓名不能为空'),
+  name: z.string().trim().min(1, '会员姓名不能为空').max(64, '会员姓名不能超过64个字符'),
   phone: z
-    .union([z.literal(''), z.string().trim().regex(/^1[3-9]\d{9}$/, '手机号格式不正确')])
+    .union([
+      z.literal(''),
+      z
+        .string()
+        .trim()
+        .regex(/^1[3-9]\d{9}$/, '手机号格式不正确'),
+    ])
     .optional(),
   gender: z.union([z.literal(0), z.literal(1), z.literal(2)]),
-  birthday: z.string().trim().optional(),
+  birthday: z
+    .string()
+    .trim()
+    .optional()
+    .refine(
+      (v) =>
+        !v ||
+        (/^\d{4}-\d{2}-\d{2}$/.test(v) &&
+          v < new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })),
+      '生日必须早于今天',
+    ),
   levelId: z.string().trim().optional(),
-  source: z.string().trim().optional(),
+  source: z.string().trim().max(32, '来源不能超过32个字符').optional(),
   storeId: z.string().trim().min(1, '请选择所属门店'),
   status: z.union([z.literal(0), z.literal(1)]),
-  remark: z.string().trim().optional(),
+  remark: z.string().trim().max(255, '备注不能超过255个字符').optional(),
 });
 
 export type MemberFormValues = z.infer<typeof memberFormSchema>;

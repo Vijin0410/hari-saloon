@@ -1,8 +1,6 @@
 package com.wangjin.salon.service.service.impl;
 
 import cn.hutool.core.lang.Assert;
-import cn.hutool.core.date.DateUtil;
-import cn.hutool.core.util.RandomUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -336,9 +334,9 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         return vo;
     }
 
-    /** 充值单号：RC+yyMMddHHmmss+3位随机。ponytail: 展示用无唯一约束，P10 编号规则服务落地时统一替换 */
+    /** 充值单号沿用退款单的雪花编号，避免同秒随机尾号冲突。 */
     private String generateNo() {
-        return "RC" + DateUtil.format(new java.util.Date(), "yyMMddHHmmss") + RandomUtil.randomNumbers(3);
+        return "RC" + cn.hutool.core.util.IdUtil.getSnowflakeNextIdStr();
     }
 
     private void assertSalesStaff(Long storeId, Long staffId) {

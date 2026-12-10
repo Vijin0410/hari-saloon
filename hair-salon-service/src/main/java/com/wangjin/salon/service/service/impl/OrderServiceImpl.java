@@ -1,8 +1,6 @@
 package com.wangjin.salon.service.service.impl;
 
-import cn.hutool.core.date.DateUtil;
 import cn.hutool.core.lang.Assert;
-import cn.hutool.core.util.RandomUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -583,7 +581,7 @@ public class OrderServiceImpl implements OrderService {
         subtotalTotal = subtotalTotal.setScale(2, RoundingMode.UNNECESSARY);
         SalonOrder order = new SalonOrder();
         order.setStoreId(form.getStoreId());
-        order.setOrderNo("SO" + DateUtil.format(new java.util.Date(), "yyMMddHHmmss") + RandomUtil.randomNumbers(3));
+        order.setOrderNo("SO" + cn.hutool.core.util.IdUtil.getSnowflakeNextIdStr());
         order.setMemberId(form.getMemberId());
         order.setItemAmount(itemAmount);
         order.setDiscountAmount(itemAmount.subtract(subtotalTotal));

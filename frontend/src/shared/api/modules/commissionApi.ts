@@ -1,11 +1,55 @@
 import { get, post } from '@/shared/api/client';
 import type { EntityId } from '@/features/system/model/systemTypes';
-import type { CommissionReport, CommissionRule, CommissionRulePayload } from '@/features/commission/model/commissionTypes';
+import type {
+  CommissionRecord,
+  CommissionGroup,
+  CommissionQuery,
+  CommissionReport,
+  CommissionRule,
+  CommissionRulePayload,
+} from '@/features/commission/model/commissionTypes';
+
+function normalizeGroup(row: CommissionGroup): CommissionGroup {
+  return {
+    ...row,
+    recordCount: Number(row.recordCount),
+    pendingCount: Number(row.pendingCount),
+    unpricedCount: Number(row.unpricedCount),
+  };
+}
 export const commissionApi = {
-  rules(): Promise<CommissionRule[]> { return get('/v1/commissions/rules'); },
-  addRule(payload: CommissionRulePayload): Promise<EntityId> { return post('/v1/commissions/rules/add', payload); },
-  publish(id: EntityId): Promise<void> { return post(`/v1/commissions/rules/${id}/publish`, {}); },
-  report(params: { storeId?: EntityId; period?: string; sourceType?: string }): Promise<CommissionReport> { return get('/v1/commissions/report', { params }); },
-  confirm(id: EntityId): Promise<void> { return post(`/v1/commissions/${id}/confirm`, {}); },
-  settle(payload: { storeId: EntityId; period: string; reason: string }): Promise<EntityId> { return post('/v1/commissions/settlements/add', payload); },
+  rules(): Promise<CommissionRule[]> {
+    return get('/v1/commissions/rules');
+  },
+  addRule(payload: CommissionRulePayload): Promise<EntityId> {
+    return post('/v1/commissions/rules/add', payload);
+  },
+  publish(id: EntityId): Promise<void> {
+    return post(`/v1/commissions/rules/${id}/publish`, {});
+  },
+  async report(params: CommissionQuery): Promise<CommissionReport> {
+    const data = await get<CommissionReport>('/v1/commissions/report', { params });
+    // 框架将Long序列化为字符串；数量用于分页，ID仍保持字符串精度。
+    return {
+      ...data,
+      total: Number(data.total),
+      pendingCount: Number(data.pendingCount),
+      unpricedCount: Number(data.unpricedCount),
+      sources: data.sources.map(normalizeGroup),
+      trend: data.trend.map(normalizeGroup),
+      staff: data.staff.map(normalizeGroup),
+    };
+  },
+  export(params: CommissionQuery): Promise<CommissionRecord[]> {
+    return get('/v1/commissions/export', { params });
+  },
+  detail(id: EntityId): Promise<CommissionRecord> {
+    return get(`/v1/commissions/${id}/detail`);
+  },
+  confirm(id: EntityId): Promise<void> {
+    return post(`/v1/commissions/${id}/confirm`, {});
+  },
+  settle(payload: { storeId: EntityId; period: string; reason: string }): Promise<EntityId> {
+    return post('/v1/commissions/settlements/add', payload);
+  },
 };

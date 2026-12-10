@@ -229,4 +229,39 @@ public class CommissionIntegrationTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM salon_commission_record WHERE direction='REFUND' AND commission_amount=0 AND face_amount=-500 AND labor_basis=-500 AND original_record_id=?", Integer.class, originalId).intValue());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM salon_commission_record WHERE id=? AND status='SETTLED' AND commission_amount=30 AND settlement_id IS NOT NULL", Integer.class, originalId).intValue());
     }
+    @Test public void reportAggregatesFullScopeWhilePagingAndPreservesUnknownAmounts() {
+        publish(rule("SERVICE", "PERCENT", "0.2", "0"));
+        publish(rule("GOODS", "FIXED", "8", "0"));
+        order(100, 1, "100", null); service.accrueOrder(100L);
+        order(101, 2, "40", null); service.accrueOrder(101L);
+        jdbc.update("INSERT INTO salon_commission_record(id,tenant_id,store_id,staff_id,staff_name,source_type,source_id,source_no,source_item_id,item_name,staff_role,face_amount,labor_basis,share,business_date,period,status,direction) VALUES(900,1,1,5,'主员工','RECHARGE',900,'RC900',0,'充值','SALES',200,200,1,?,'2026-10','NEEDS_RULE','ACCRUAL')", DATE);
+        CommissionQuery q = new CommissionQuery(); q.setPeriod("2026-10"); q.setPageSize(1);
+        var report = service.report(q);
+        assertEquals(Long.valueOf(3), report.getTotal()); assertEquals(1, report.getRecords().size());
+        amount("340", report.getFaceAmount()); amount("28", report.getCommissionAmount());
+        assertEquals(Long.valueOf(1), report.getUnpricedCount()); assertEquals(3, report.getSources().size());
+        amount("340", report.getStaff().get(0).getFaceAmount()); amount("28", report.getTrend().get(0).getCommissionAmount());
+        Long first = report.getRecords().get(0).getId(); q.setPageNum(2);
+        assertNotEquals(first, service.report(q).getRecords().get(0).getId());
+        assertEquals(3, service.exportRecords(q).size());
+        q.setSourceType("GOODS"); amount("8", service.report(q).getCommissionAmount());
+    }
+
+    @Test public void staffReportExportAndDetailCannotEscapeSelfOrStore() {
+        publish(rule("SERVICE", "PERCENT", "0.2", "0.5"));
+        order(100, 1, "100", 6L); service.accrueOrder(100L);
+        var all = report().getRecords();
+        Long other = all.stream().filter(r -> r.getStaffId().equals(6L)).findFirst().orElseThrow().getId();
+        Long mine = all.stream().filter(r -> r.getStaffId().equals(5L)).findFirst().orElseThrow().getId();
+        login(1, "STORE_STAFF");
+        amount("10", report().getCommissionAmount());
+        assertEquals(1, service.exportRecords(new CommissionQuery()).size());
+        assertThrows(RuntimeException.class, () -> service.detail(other)); assertNotNull(service.detail(mine));
+        CommissionQuery q = new CommissionQuery(); q.setStaffId(6L);
+        assertEquals(Long.valueOf(0), service.report(q).getTotal());
+        jdbc.update("UPDATE salon_commission_record SET store_id=2 WHERE staff_id=5");
+        assertEquals(Long.valueOf(0), report().getTotal());
+        assertThrows(RuntimeException.class, () -> service.detail(mine));
+    }
+
 }

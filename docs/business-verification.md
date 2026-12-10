@@ -1,6 +1,6 @@
 # 交易金额与业务验收说明
 
-更新：2026-12-04。当前执行入口和交易契约见本文，历史实施过程见[归档摘要](archive/completed-work-2026.md)。未完成的部署/验收及产品任务见[实施计划](hair-salon-implementation-plan.md)。
+更新：2026-12-07。当前执行入口和交易契约见本文，历史实施过程见[归档摘要](archive/completed-work-2026.md)。未完成的部署/验收及产品任务见[实施计划](hair-salon-implementation-plan.md)。
 
 ## 收银金额契约
 
@@ -97,3 +97,13 @@ git diff --check
 - 完整范围消费原实收3552.19、资金退款720.00、消费净额2832.19；费前消费收入2814.80、已确认净收入2734.80、待确认80.00（扫码桩未确认费用）。不能把消费净额当净收入。
 - 输出在`hair-salon-service/target/business-simulation/member-discount/20261204_173858_6806a905fc/`；查看`observation-guide.md`获取月份与订单定位，`accounts.local.json`保存本机密码，禁止提交凭证。`http-verification.json`及分月/订单/提成JSON保存当前HTTP核对。
 - 原3租户46张带租户字段表的前后内容指纹无变化，原persistent文件指纹一致。默认日期JUnit入口另行复验通过；历史验证见年度摘要。
+
+## 2026-12-07会员更新、四角色与绩效验收
+
+`python scripts/accept_release_workflows.py` 构建最终jar，在本机8082启动完整Spring/JWT/鉴权链，创建随机`http126_*` schema并初始化生产种子，选择一个空闲且非当前应用的Redis库。通过真实登录及业务HTTP执行77项检查；只用现金、专用数据，未连接真实支付渠道。默认结束清理应用/schema/专用缓存；`--skip-build`复用刚构建的jar，`--keep`保留供浏览器验收，之后执行`--cleanup`。不要同时执行多份该入口。凭证只保存在忽略的`target/task126-acceptance/state.local.json`。
+
+本轮后端152项、前端51项、38优惠场景/5260比较均通过；本地证据分别在service的`target/task126-full-tests.log`、`target/task126-frontend-tests.log`、`target/business-simulation/member-discount/junit_6a9f2efb-2944-4e21-8a4b-7d2d70c439d4/`及`target/task126-acceptance/http-checks.json`。页面验证会员清空后重开、停用等级回显/保留，绩效排行筛选、台账详情和原订单回钻、员工权限/空态、暗色/390px布局；实际下载CSV保存在`target/task126-acceptance/performance-export.csv`，退款负数及未知值保留正确。
+
+8081已于本轮切换到新jar（运行信息与启动日志在`target/task126-deployment/`），5173仍为现有Vite服务。启动时本地MinIO自动建桶检查阻塞，当前进程使用`WJ_MINIO_CREATE_BUCKET_IF_MISSING=false`，文件上传/存储服务不在本轮验收范围。没有DDL、菜单或种子变更，未向public执行迁移/补账；原优惠租户7/8/9月提成面额、应计金额、待处理数和已结金额逐月与部署前相同，64/18/4条记录的分页/导出/详情读取通过。
+
+发现并修复原“秒级时间+3位随机数”订单号撞号，订单/充值单改用既有雪花编号（SO/RC前缀），仅影响新单号，旧单号保留。原全量回归失败证据保留，修复后本轮全量通过。真实微信/支付宝及旧账处置仍在当前计划，不以本轮现金及隔离数据验收替代。

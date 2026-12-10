@@ -5,6 +5,7 @@ import com.wangjin.common.result.Result;
 import com.wangjin.common.web.annotation.PreventDuplicateResubmit;
 import com.wangjin.common.web.annotation.QueryDict;
 import com.wangjin.salon.service.model.form.MemberForm;
+import com.wangjin.salon.service.model.form.MemberUpdateForm;
 import com.wangjin.salon.service.model.form.MemberProfileForm;
 import com.wangjin.salon.service.model.query.MemberPageQuery;
 import com.wangjin.salon.service.model.vo.MemberDetailVO;
@@ -67,7 +68,7 @@ public class SalonMemberController {
     @Operation(summary = "修改会员")
     @PutMapping("/{id}/update")
     @PreAuthorize("hasAuthority('biz:member:edit')")
-    public Result<Void> update(@PathVariable Long id, @Valid @RequestBody MemberForm form) {
+    public Result<Void> update(@PathVariable Long id, @Valid @RequestBody MemberUpdateForm form) {
         return Result.judge(memberService.updateMember(id, form));
     }
 

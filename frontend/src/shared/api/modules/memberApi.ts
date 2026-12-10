@@ -35,8 +35,8 @@ export const memberApi = {
   create(payload: MemberFormPayload): Promise<EntityId> {
     return post<EntityId, MemberFormPayload>('/v1/members/add', payload);
   },
-  update(id: EntityId, payload: MemberFormPayload): Promise<void> {
-    return put<void, MemberFormPayload>(`/v1/members/${id}/update`, payload);
+  update(id: EntityId, payload: Partial<MemberFormPayload>): Promise<void> {
+    return put<void, Partial<MemberFormPayload>>(`/v1/members/${id}/update`, payload);
   },
   remove(ids: EntityId[]): Promise<void> {
     return deleteRequest<void>('/v1/members/delete', { params: { ids: ids.join(',') } });

@@ -133,6 +133,21 @@ public class CommissionIntegrationTest {
         publish(rule("SERVICE", "PERCENT", "0.2", "0.5")); order(100, 1, "0.05", 6L); service.accrueOrder(100L); service.accrueOrder(100L);
         assertEquals(2, report().getRecords().size()); amount("0.01", report().getCommissionAmount()); amount("0.05", report().getFaceAmount());
     }
+    @Test public void mixedBasketUsesLineRulesAndConservesOddCents() {
+        publish(rule("SERVICE","PERCENT","0.25","0.5"));
+        publish(rule("GOODS","FIXED","3.33","0"));
+        order(100,1,"0.03",6L);
+        jdbc.update("INSERT INTO salon_order_item(id,tenant_id,order_id,item_type,item_id,item_name,price,unit_price,quantity,subtotal,staff_id) VALUES(1101,1,100,2,2,'商品',10,10,2,20,8)");
+        service.accrueOrder(100L);
+        var summary = report();
+        assertEquals(3,summary.getRecords().size());
+        amount("6.67",summary.getCommissionAmount());
+        amount("20.03",summary.getFaceAmount());
+        staffAmounts(100,5,"0.01","0.02","0.03");
+        staffAmounts(100,6,"0","0.01","0.03");
+        staffAmounts(100,8,"6.66","20","20");
+    }
+
     @Test public void goodsFixedAndRechargeSalesKeepIndependentSources() {
         publish(rule("GOODS", "FIXED", "8", "0")); publish(rule("RECHARGE", "PERCENT", "0.03", "0")); order(100, 2, "100", null); service.accrueOrder(100L);
         SalonRechargeOrder recharge = new SalonRechargeOrder(); recharge.setId(200L); recharge.setStoreId(1L); recharge.setSalesStaffId(5L); recharge.setPrincipalAmount(new BigDecimal("1000")); recharge.setRechargeNo("RC200"); recharge.setPayTime(DATE.atStartOfDay()); service.accrueRecharge(recharge); service.accrueRecharge(recharge);

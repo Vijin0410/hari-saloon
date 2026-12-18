@@ -13,6 +13,7 @@ import com.wangjin.salon.service.model.query.MyWorkQuery;
 import com.wangjin.salon.service.model.vo.*;
 import com.wangjin.salon.service.service.*;
 import com.wangjin.salon.system.mapper.SysUserMapper;
+import com.wangjin.salon.system.model.entity.SysUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,27 +79,40 @@ public class CommissionServiceImpl implements CommissionService {
         if (order == null || order.getStatus() == SalonOrder.STATUS_PENDING || order.getStatus() == SalonOrder.STATUS_CANCELLED) return;
         if (recordMapper.selectCount(Wrappers.<SalonCommissionRecord>lambdaQuery().eq(SalonCommissionRecord::getSourceId, orderId).ne(SalonCommissionRecord::getSourceType, "RECHARGE")) > 0) return;
         LocalDate date = order.getPaidTime() == null ? today() : order.getPaidTime().toLocalDate();
-        for (SalonOrderItem item : itemMapper.selectList(Wrappers.<SalonOrderItem>lambdaQuery().eq(SalonOrderItem::getOrderId, orderId).orderByAsc(SalonOrderItem::getId))) {
-            // 只看成交行快照；后续修改项目开关不能改变历史计提资格。历史空值保留旧规则。
-            if (Integer.valueOf(0).equals(item.getCommissionable())) continue;
+        var items = itemMapper.selectList(Wrappers.<SalonOrderItem>lambdaQuery()
+                .eq(SalonOrderItem::getOrderId, orderId).orderByAsc(SalonOrderItem::getId)).stream()
+                .filter(item -> !Integer.valueOf(0).equals(item.getCommissionable())).toList();
+        if (items.isEmpty()) return;
+        var rules = activeRules(order.getStoreId(), date, List.of("SERVICE", "GOODS"));
+        Set<Long> staffIds = new HashSet<>();
+        for (var item : items) {
+            staffIds.add(item.getStaffId());
+            staffIds.add(item.getAssistantId());
+        }
+        staffIds.remove(null);
+        Map<Long, String> names = new HashMap<>();
+        if (!staffIds.isEmpty()) {
+            userMapper.selectList(Wrappers.<SysUser>lambdaQuery()
+                    .select(SysUser::getId, SysUser::getNickname, SysUser::getUsername)
+                    .in(SysUser::getId, staffIds)).forEach(user ->
+                    names.put(user.getId(), user.getNickname() == null ? user.getUsername() : user.getNickname()));
+        }
+        for (var item : items) {
             String type = item.getItemType() == 1 ? "SERVICE" : "GOODS";
-            SalonCommissionRule rule = match(order.getStoreId(), type, item.getStaffId(), item.getItemId(), date);
+            var rule = match(rules, type, item.getStaffId(), item.getItemId());
             BigDecimal assistant = item.getAssistantId() == null || rule == null ? BigDecimal.ZERO : nz(rule.getAssistantShare());
-            BigDecimal pool = rule == null ? null : calculate(rule, nz(item.getSubtotal()), item.getQuantity(), BigDecimal.ONE);
-            BigDecimal mainAmount = pool == null ? null : money(pool.multiply(BigDecimal.ONE.subtract(assistant)));
-            accrue(order.getStoreId(), type, orderId, order.getOrderNo(), item.getId(), item.getItemName(), item.getStaffId(), "MAIN", item.getSubtotal(), item.getQuantity(), BigDecimal.ONE.subtract(assistant), rule, date);
-            if (pool != null) {
-                SalonCommissionRecord main = recordMapper.selectOne(Wrappers.<SalonCommissionRecord>lambdaQuery().eq(SalonCommissionRecord::getSourceId, orderId).eq(SalonCommissionRecord::getSourceItemId, item.getId()).eq(SalonCommissionRecord::getStaffRole, "MAIN").eq(SalonCommissionRecord::getDirection, "ACCRUAL"));
-                main.setCommissionAmount(mainAmount); recordMapper.updateById(main);
-            }
-            if (item.getAssistantId() != null && assistant.signum() > 0) {
-                accrue(order.getStoreId(), type, orderId, order.getOrderNo(), item.getId(), item.getItemName(), item.getAssistantId(), "ASSISTANT", item.getSubtotal(), item.getQuantity(), assistant, rule, date);
-                if (pool != null) {
-                    SalonCommissionRecord assistantRecord = recordMapper.selectOne(Wrappers.<SalonCommissionRecord>lambdaQuery().eq(SalonCommissionRecord::getSourceId, orderId).eq(SalonCommissionRecord::getSourceItemId, item.getId()).eq(SalonCommissionRecord::getStaffRole, "ASSISTANT").eq(SalonCommissionRecord::getDirection, "ACCRUAL"));
-                    assistantRecord.setCommissionAmount(pool.subtract(mainAmount));
-                    assistantRecord.setFaceAmount(nz(item.getSubtotal()).subtract(money(nz(item.getSubtotal()).multiply(BigDecimal.ONE.subtract(assistant)))));
-                    recordMapper.updateById(assistantRecord);
-                }
+            BigDecimal mainShare = BigDecimal.ONE.subtract(assistant);
+            BigDecimal basis = nz(item.getSubtotal());
+            // 先把整行提成池取到分，再分主助。尾差留给助理，避免两人分别四舍五入。
+            BigDecimal pool = rule == null ? null : calculate(rule, basis, item.getQuantity(), BigDecimal.ONE);
+            BigDecimal mainAmount = pool == null ? null : money(pool.multiply(mainShare));
+            BigDecimal mainFace = money(basis.multiply(mainShare));
+            accrue(order.getStoreId(), type, orderId, order.getOrderNo(), item.getId(), item.getItemName(),
+                    item.getStaffId(), names.get(item.getStaffId()), "MAIN", basis, mainFace, mainShare, rule, date, mainAmount);
+            if (assistant.signum() > 0) {
+                accrue(order.getStoreId(), type, orderId, order.getOrderNo(), item.getId(), item.getItemName(),
+                        item.getAssistantId(), names.get(item.getAssistantId()), "ASSISTANT", basis,
+                        basis.subtract(mainFace), assistant, rule, date, pool.subtract(mainAmount));
             }
         }
     }
@@ -107,20 +121,25 @@ public class CommissionServiceImpl implements CommissionService {
     public void accrueRecharge(SalonRechargeOrder recharge) {
         if (recordMapper.selectCount(Wrappers.<SalonCommissionRecord>lambdaQuery().eq(SalonCommissionRecord::getSourceId, recharge.getId()).eq(SalonCommissionRecord::getSourceType, "RECHARGE")) > 0) return;
         LocalDate date = recharge.getPayTime() == null ? today() : recharge.getPayTime().toLocalDate();
-        SalonCommissionRule rule = match(recharge.getStoreId(), "RECHARGE", recharge.getSalesStaffId(), null, date);
-        accrue(recharge.getStoreId(), "RECHARGE", recharge.getId(), recharge.getRechargeNo(), 0L, "会员充值", recharge.getSalesStaffId(), "SALES", recharge.getPrincipalAmount(), 1, BigDecimal.ONE, rule, date);
+        Long staff = recharge.getSalesStaffId();
+        var rule = match(activeRules(recharge.getStoreId(), date, List.of("RECHARGE")), "RECHARGE", staff, null);
+        BigDecimal basis = nz(recharge.getPrincipalAmount());
+        accrue(recharge.getStoreId(), "RECHARGE", recharge.getId(), recharge.getRechargeNo(), 0L, "会员充值",
+                staff, staffName(staff), "SALES", basis, basis, BigDecimal.ONE, rule, date,
+                rule == null ? null : calculate(rule, basis, 1, BigDecimal.ONE));
     }
 
-    private void accrue(Long store, String type, Long source, String sourceNo, Long item, String itemName, Long staff, String role,
-                        BigDecimal basis, Integer quantity, BigDecimal share, SalonCommissionRule rule, LocalDate date) {
+    private void accrue(Long store, String type, Long source, String sourceNo, Long item, String itemName,
+                        Long staff, String name, String role, BigDecimal basis, BigDecimal face, BigDecimal share,
+                        SalonCommissionRule rule, LocalDate date, BigDecimal commission) {
         SalonCommissionRecord row = new SalonCommissionRecord();
         row.setStoreId(store); row.setSourceType(type); row.setSourceId(source); row.setSourceNo(sourceNo); row.setSourceItemId(item); row.setItemName(itemName);
-        row.setStaffId(staff); row.setStaffRole(role); row.setShare(share); row.setLaborBasis(nz(basis)); row.setFaceAmount(money(nz(basis).multiply(share))); row.setBusinessDate(date); row.setPeriod(YearMonth.from(date).toString());
+        row.setStaffId(staff); row.setStaffRole(role); row.setShare(share); row.setLaborBasis(nz(basis)); row.setFaceAmount(face); row.setBusinessDate(date); row.setPeriod(YearMonth.from(date).toString());
         row.setDirection("ACCRUAL"); row.setRefundId(0L); row.setOriginalRecordId(0L);
-        var user = staff == null ? null : userMapper.selectById(staff); row.setStaffName(user == null ? "待补归属" : user.getNickname() == null ? user.getUsername() : user.getNickname());
+        row.setStaffName(name == null ? "待补归属" : name);
         if (rule != null) {
             row.setRuleId(rule.getId()); row.setRuleVersion(rule.getVersionNo()); row.setRuleSnapshot(rule.getRuleSnapshot());
-            if (!"NET".equals(rule.getBasis())) row.setCommissionAmount(calculate(rule, nz(basis), quantity, share));
+            if (!"NET".equals(rule.getBasis())) row.setCommissionAmount(commission);
         }
         row.setStatus(staff == null ? "NEEDS_STAFF" : rule == null ? "NEEDS_RULE" : "NET".equals(rule.getBasis()) ? "PENDING_FUNDS" : "PENDING");
         recordMapper.insert(row);
@@ -132,9 +151,18 @@ public class CommissionServiceImpl implements CommissionService {
         return pool.multiply(share).setScale(2, RoundingMode.HALF_UP);
     }
 
-    private SalonCommissionRule match(Long store, String type, Long staff, Long item, LocalDate date) {
-        return ruleMapper.selectList(Wrappers.<SalonCommissionRule>lambdaQuery().eq(SalonCommissionRule::getStatus, "PUBLISHED").eq(SalonCommissionRule::getSourceType, type).le(SalonCommissionRule::getStartDate, date).and(w -> w.isNull(SalonCommissionRule::getEndDate).or().ge(SalonCommissionRule::getEndDate, date))).stream()
-                .filter(r -> r.getStoreId() == null || Objects.equals(store, r.getStoreId())).filter(r -> r.getStaffId() == null || Objects.equals(staff, r.getStaffId())).filter(r -> r.getItemId() == null || Objects.equals(item, r.getItemId()))
+    private List<SalonCommissionRule> activeRules(Long store, LocalDate date, List<String> types) {
+        return ruleMapper.selectList(Wrappers.<SalonCommissionRule>lambdaQuery()
+                .eq(SalonCommissionRule::getStatus, "PUBLISHED").in(SalonCommissionRule::getSourceType, types)
+                .and(w -> w.isNull(SalonCommissionRule::getStoreId).or().eq(SalonCommissionRule::getStoreId, store))
+                .le(SalonCommissionRule::getStartDate, date)
+                .and(w -> w.isNull(SalonCommissionRule::getEndDate).or().ge(SalonCommissionRule::getEndDate, date)));
+    }
+
+    private SalonCommissionRule match(List<SalonCommissionRule> rules, String type, Long staff, Long item) {
+        return rules.stream().filter(r -> type.equals(r.getSourceType()))
+                .filter(r -> r.getStaffId() == null || Objects.equals(staff, r.getStaffId()))
+                .filter(r -> r.getItemId() == null || Objects.equals(item, r.getItemId()))
                 .max(Comparator.comparingInt(r -> (r.getStoreId() == null ? 0 : 100) + (r.getStaffId() == null ? 0 : 10) + (r.getItemId() == null ? 0 : 1))).orElse(null);
     }
 

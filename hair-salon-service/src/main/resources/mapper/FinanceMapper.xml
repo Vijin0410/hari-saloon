@@ -118,6 +118,11 @@
             FROM salon_refund_payment p JOIN salon_refund_order f ON f.id=p.refund_id AND f.tenant_id=p.tenant_id
             WHERE p.deleted=0 AND f.deleted=0 AND f.status=1 AND p.pay_method IN (1,2,3,4,8)
             GROUP BY f.tenant_id,p.refund_id
+            UNION ALL
+            SELECT v.tenant_id,2,v.order_id,0::numeric,0::numeric,0::numeric,0::numeric,v.expected_amount
+            FROM salon_douyin_voucher v
+            WHERE v.deleted=0 AND v.order_id IS NOT NULL AND v.status!='CANCELLED'
+              AND v.tenant_id=#{q.tenantId} AND v.verified_at &gt;= #{q.startTime} AND v.verified_at &lt; #{q.endTime}
         ), direct_values AS (
             SELECT tenant_id,biz_type,biz_id,SUM(scan_amount) scan_amount,SUM(gross_amount) gross_amount,
                 SUM(net_amount) net_amount,SUM(fee_amount) fee_amount,SUM(pending_amount) pending_amount

@@ -1989,3 +1989,46 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_active_cert ON salon_douyin_voucher
 CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_used_batch ON salon_douyin_voucher(tenant_id,batch_no)
     WHERE deleted=0 AND status!='PREPARED';
 CREATE INDEX IF NOT EXISTS idx_dy_store_time ON salon_douyin_voucher(tenant_id,store_id,create_time DESC) WHERE deleted=0;
+
+-- PostgreSQL 团购服务订单与套餐版本
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS product_id varchar(100);
+COMMENT ON COLUMN salon_douyin_voucher.product_id IS '抖音商品标识';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS sku_id varchar(100);
+COMMENT ON COLUMN salon_douyin_voucher.sku_id IS '抖音规格标识';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS platform_order varchar(100);
+COMMENT ON COLUMN salon_douyin_voucher.platform_order IS '抖音订单标识';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS buyer_paid numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.buyer_paid IS '平台返回用户实付（元）';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS plan_id bigint;
+COMMENT ON COLUMN salon_douyin_voucher.plan_id IS '核销套餐版本';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS staff_id bigint;
+COMMENT ON COLUMN salon_douyin_voucher.staff_id IS '核销主服务人员ID';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS assistant_id bigint;
+COMMENT ON COLUMN salon_douyin_voucher.assistant_id IS '核销助理ID';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS order_id bigint;
+COMMENT ON COLUMN salon_douyin_voucher.order_id IS '关联消费订单ID';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS order_no varchar(32);
+COMMENT ON COLUMN salon_douyin_voucher.order_no IS '关联消费订单号';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS expected_amount numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.expected_amount IS '套餐预计费前应收（元）';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_occupied ON salon_douyin_voucher
+    (tenant_id, (poi_id='DEMO'), certificate_id) WHERE deleted=0 AND status NOT IN ('PREPARED','CANCELLED');
+CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_order ON salon_douyin_voucher(tenant_id,order_id) WHERE order_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS salon_douyin_plan (
+ id bigint PRIMARY KEY, tenant_id bigint NOT NULL, store_id bigint NOT NULL, poi_id varchar(64) NOT NULL,
+ product_id varchar(100) NOT NULL, sku_id varchar(100) NOT NULL, items_json text NOT NULL,
+ create_by bigint NOT NULL, create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE salon_douyin_plan IS '抖音普通服务套餐绑定历史（仅追加）';
+COMMENT ON COLUMN salon_douyin_plan.id IS '套餐版本';
+COMMENT ON COLUMN salon_douyin_plan.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_douyin_plan.store_id IS '门店ID';
+COMMENT ON COLUMN salon_douyin_plan.poi_id IS '抖音门店标识或演示标记';
+COMMENT ON COLUMN salon_douyin_plan.product_id IS '抖音商品标识';
+COMMENT ON COLUMN salon_douyin_plan.sku_id IS '抖音规格标识';
+COMMENT ON COLUMN salon_douyin_plan.items_json IS '服务明细与分项金额快照';
+COMMENT ON COLUMN salon_douyin_plan.create_by IS '配置人ID';
+COMMENT ON COLUMN salon_douyin_plan.create_time IS '配置时间';
+CREATE INDEX IF NOT EXISTS idx_dy_plan ON salon_douyin_plan(tenant_id,store_id,poi_id,product_id,sku_id,id DESC);
+COMMENT ON COLUMN salon_order_payment.pay_method IS '支付方式（字典 pay_method，9为抖音团购应收）';

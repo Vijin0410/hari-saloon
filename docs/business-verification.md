@@ -4,11 +4,11 @@
 
 ## 抖音普通团购券核销
 
-收银中心 → 抖音团购核销。先选门店，聚焦券码框，使用键盘输出模式扫码设备扫描抖音短链并回车，或手输数字券码，查验后选一张券，核对门店和套餐后确认。五分钟内使用一次准备结果，多券重新查验。店长或租户管理员可在发起核销一小时内填写原因撤销。台账只记履约，不能作为现金、到账或服务完成凭证。平台结果不明时保留占用，先核对状态及抖音来客，无对应核销流水禁止直接重试。
+收银中心 → 抖音团购核销。先选门店，聚焦券码框，使用键盘输出模式扫码设备扫描抖音短链并回车，或手输数字券码，查验后选一张券，核对门店和套餐后确认。五分钟内使用一次准备结果，多券重新查验。店长或租户管理员可在发起核销一小时内填写原因撤销。店长首次查验后选择“绑定套餐”，核对商品与规格，逐行选择服务并录入每次预计费前应收。新配置仅影响之后确认的券，变更后须重新查验。收银员选择本店主服务人员及可选助理，确认后生成 DY 散客订单，支付方式 9 为抖音团购，按各行约定金额和既有规则计提。顾客实付只作参考。核销不计现金和已确认收入，普通退款入口禁用，误核销须在核销台账撤销，生成冲回单并按原规则处理提成。已撤销工作量不计入我的业绩，财报按原交易和冲回分列。历史独立核销不追补订单。平台已确认但本地入账失败时点击“补记订单”，不重复请求平台。平台结果不明时保留占用，先核对状态及抖音来客，无对应核销流水禁止直接重试。
 
 - 本地演示只给模拟租户湖滨店进程注入环境变量 `SALON_DOUYIN_POI_2133803868671565825_2133803872492576770=DEMO`，重启服务后用 `manager_a` 登录，输入 `880001` 或 `880002`。未绑定门店不发请求，不会自动降级演示。演示券撤销后可再次查验。
 - 真实单店先申请[团购核销](https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/life-service-ability/life.capacity/verify.introduce)，在抖音来客完成应用授权和门店映射。进程环境设置 `SALON_DOUYIN_POI_<租户ID>_<门店ID>` 为数字 POI，`SALON_DOUYIN_ACCESS_TOKEN_<租户ID>` 为应用 client_token，使用独立配置的支付加密密钥。当前需外部供应和更新令牌，禁将真实令牌、密钥写入仓库。
-- 仅针对普通单次数字券。接入流程参考[验券准备](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.prepare)、[验券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.verify)、[查券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.get)、[撤销](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.cancel)。真实商户使用前须在测试应用核验字段及授权范围。未知核销不自动归因，撤销只根据匹配的核销流水确认。
+- 仅用于普通单次服务券，不得把代金券、次卡或充值券绑定为服务。平台商品标识不保证包含可识别的储值业务类型，须由店长审核。接入流程参考[验券准备](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.prepare)、[验券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.verify)、[查券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.get)、[撤销](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.cancel)。真实商户使用前须在测试应用核验字段及授权范围。未知核销不自动归因，撤销只根据匹配的核销流水确认。
 
 ### 员工小程序复用约定
 

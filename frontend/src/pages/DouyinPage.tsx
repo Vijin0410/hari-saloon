@@ -13,7 +13,9 @@ import { prepareSchema, cancelSchema, type Ticket } from '@/features/douyin/mode
 import { Badge } from '@/shared/ui/Badge';
 import { Button } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
-import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
+import { ServicePlan, ServiceVerify } from '@/features/douyin/ui/ServicePlan';
+import { formatCurrency as money } from '@/shared/lib/format';
+import type { Staff } from '@/features/douyin/model/douyinSchemas';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Field } from '@/shared/ui/Field';
 import { Input } from '@/shared/ui/Input';
@@ -28,6 +30,8 @@ function message(e: unknown) {
   return e instanceof Error ? e.message : '请求失败，请刷新台账核对';
 }
 const status: Record<string, string> = {
+  POSTING: '已核销，待补单',
+  REVERSING: '已撤销，待冲回',
   VERIFIED: '已核销',
   CANCELLED: '已撤销',
   VERIFYING: '核销中',
@@ -66,7 +70,7 @@ export function DouyinPage() {
         <div>
           <h1 className="text-xl font-semibold">抖音团购核销</h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            普通单次团购券 · 仅登记平台履约，收银和提成需另行核对
+            单次服务券 · 核销后自动开单并计提，充值券和次卡暂不支持
           </p>
         </div>
         {current && (
@@ -102,6 +106,7 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
   const prepare = useForm({ resolver: zodResolver(prepareSchema), defaultValues: { code: '' } });
   const cancel = useForm({ resolver: zodResolver(cancelSchema), defaultValues: { reason: '' } });
   const [choices, setChoices] = useState<Ticket[]>([]);
+  const [binding, setBinding] = useState<Ticket>();
   const [target, setTarget] = useState<Ticket>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -143,13 +148,22 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
       setError(message(e));
     }
   });
-  async function change(row: Ticket, action: 'verify' | 'cancel' | 'check', reason = '') {
+  async function change(
+    row: Ticket,
+    action: 'verify' | 'cancel' | 'check',
+    reason = '',
+    staff?: Staff,
+  ) {
     setBusy(true);
     setError('');
     setNotice('');
     try {
       const result =
-        action === 'cancel' ? await api.cancel(row.id, reason) : await api[action](row.id);
+        action === 'cancel'
+          ? await api.cancel(row.id, reason)
+          : action === 'verify' && staff
+            ? await api.verify(row, staff)
+            : await api.check(row.id);
       if (['VERIFIED', 'CANCELLED'].includes(result.status))
         setNotice(
           result.title + ' · ' + status[result.status] + ' · ' + (result.verifyId ?? '暂无流水'),
@@ -211,10 +225,23 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                     </Badge>{' '}
                     <strong>{v.title}</strong>
                     <p className="mt-1 text-xs text-zinc-500">
-                      券标识尾号 {v.certificateId.slice(-6)}
+                      券尾号 {v.certificateId.slice(-6)} · SKU {v.skuId ?? '暂无'} · 实付{' '}
+                      {v.buyerPaid == null ? '暂无' : money(v.buyerPaid)}
+                    </p>
+                    <p className="mt-2 text-sm">
+                      {v.items?.length
+                        ? v.items.map((x) => x.name).join(' + ') +
+                          ' · 预计应收 ' +
+                          money(v.expectedAmount)
+                        : '尚未绑定服务，请店长配置'}
                     </p>
                   </div>
-                  <Button disabled={busy} onClick={() => setTarget(v)}>
+                  {can('biz:douyin:bind') && v.productId && v.skuId && (
+                    <Button variant="secondary" onClick={() => setBinding(v)}>
+                      {v.planId ? '修改套餐' : '绑定套餐'}
+                    </Button>
+                  )}
+                  <Button disabled={busy || !v.planId} onClick={() => setTarget(v)}>
                     选择核销
                   </Button>
                 </div>
@@ -278,6 +305,18 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                   ),
                 },
                 {
+                  title: '消费订单 / 预计应收',
+                  render: (r) =>
+                    r.orderNo ? (
+                      <>
+                        <div>{r.orderNo}</div>
+                        {money(r.expectedAmount)}
+                      </>
+                    ) : (
+                      '暂无'
+                    ),
+                },
+                {
                   title: '状态',
                   render: (r) => (
                     <>
@@ -316,7 +355,7 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                     ) : !['VERIFIED', 'CANCELLED'].includes(r.status) &&
                       can('biz:douyin:verify') ? (
                       <Button size="sm" disabled={busy} onClick={() => change(r, 'check')}>
-                        核对状态
+                        {['POSTING', 'REVERSING'].includes(r.status) ? '补记订单' : '核对状态'}
                       </Button>
                     ) : (
                       '暂无'
@@ -336,17 +375,27 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
           </>
         )}
       </Card>
-      <ConfirmDialog
-        open={target?.status === 'PREPARED'}
-        title={target?.demo ? '确认演示核销' : '确认扣除抖音团购券'}
-        description={name + ' · ' + target?.title + ' · 1 张'}
-        confirmLabel="确认核销"
-        loading={busy}
-        onCancel={() => {
-          if (!busy) setTarget(undefined);
-        }}
-        onConfirm={() => target && change(target, 'verify')}
-      />
+      {binding && (
+        <ServicePlan
+          store={store}
+          name={name}
+          ticket={binding}
+          close={() => setBinding(undefined)}
+          saved={(v) => {
+            setChoices((current) => current.map((c) => (c.id === v.id ? v : c)));
+            setBinding(undefined);
+          }}
+        />
+      )}
+      {target?.status === 'PREPARED' && (
+        <ServiceVerify
+          store={store}
+          name={name}
+          ticket={target}
+          close={() => setTarget(undefined)}
+          submit={(staff) => change(target, 'verify', '', staff)}
+        />
+      )}
       <Modal
         open={target?.status === 'VERIFIED'}
         title="撤销核销"

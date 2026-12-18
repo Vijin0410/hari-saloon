@@ -45,4 +45,26 @@ public class DouyinVoucherVO {
 
     @Schema(description = "撤销成功时间")
     private LocalDateTime cancelledAt;
+    @Schema(description = "抖音商品标识")
+    private String productId;
+    @Schema(description = "抖音规格标识")
+    private String skuId;
+    @Schema(description = "抖音订单标识")
+    private String platformOrder;
+    @Schema(description = "平台返回用户实付（元）")
+    private java.math.BigDecimal buyerPaid;
+    @Schema(description = "核销套餐版本")
+    private Long planId;
+    @Schema(description = "核销主服务人员ID")
+    private Long staffId;
+    @Schema(description = "核销助理ID")
+    private Long assistantId;
+    @Schema(description = "关联消费订单ID")
+    private Long orderId;
+    @Schema(description = "关联消费订单号")
+    private String orderNo;
+    @Schema(description = "套餐预计费前应收（元）")
+    private java.math.BigDecimal expectedAmount;
+    @Schema(description = "本店套餐明细")
+    private java.util.List<DouyinLineVO> items;
 }

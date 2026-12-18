@@ -9,6 +9,9 @@ import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper;
 import com.wangjin.salon.service.mapper.SalonStoreMapper;
 import com.wangjin.salon.service.model.entity.SalonDouyinVoucher;
 import com.wangjin.salon.service.model.form.DouyinPrepareForm;
+import com.wangjin.salon.service.model.form.DouyinPlanForm;
+import com.wangjin.salon.service.model.form.DouyinVerifyForm;
+import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
 import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
 import com.wangjin.salon.service.service.DouyinVoucherService;
@@ -29,6 +32,7 @@ import java.util.*;
 @RequiredArgsConstructor
 public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     private final SalonDouyinVoucherMapper mapper;
+    private final DouyinOrderService orders;
     private final SalonStoreMapper stores;
     private final SalonStorePermissionService permission;
     private final DouyinVoucherClient client;
@@ -89,13 +93,17 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
                 row.setBatchNo(batch);
                 row.setCertificateId(ticket.id());
                 row.setTitle(ticket.title());
+                row.setSkuId(ticket.sku());
+                row.setProductId(ticket.product());
+                row.setBuyerPaid(ticket.paid());
+                row.setPlatformOrder(ticket.order());
                 row.setCodeCipher(cipher.encrypt(ticket.encryptedCode()));
                 row.setTokenCipher(cipher.encrypt(preparation.token()));
                 row.setStatus("PREPARED");
                 row.setCreateTime(now());
                 row.setCreateBy(SecurityUtils.getUserId());
                 mapper.insert(row);
-                tickets.add(converter.toVO(row));
+                tickets.add(orders.describe(row, mapper.plan(row, null)));
             }
             return tickets;
         });
@@ -117,7 +125,11 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
                 .eq(SalonDouyinVoucher::getId, row.getId())
                 .eq(SalonDouyinVoucher::getStatus, row.getStatus())
                 .set(SalonDouyinVoucher::getStatus, state);
-        if (reason == null) update.set(SalonDouyinVoucher::getVerifiedAt, now());
+        if (reason == null) update.set(SalonDouyinVoucher::getVerifiedAt, now())
+                .set(SalonDouyinVoucher::getPlanId, row.getPlanId())
+                .set(SalonDouyinVoucher::getStaffId, row.getStaffId())
+                .set(SalonDouyinVoucher::getAssistantId, row.getAssistantId())
+                .set(SalonDouyinVoucher::getExpectedAmount, row.getExpectedAmount());
         else update.set(SalonDouyinVoucher::getCancelReason, reason)
                 .set(SalonDouyinVoucher::getCancelBy, SecurityUtils.getUserId());
         try {
@@ -129,26 +141,46 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     }
 
     private DouyinVoucherVO finish(SalonDouyinVoucher row, DouyinVoucherClient.Outcome outcome) {
+        String next = outcome.status();
+        if ("VERIFIED".equals(next) && row.getPlanId() != null) next = "POSTING";
+        if ("CANCELLED".equals(next) && row.getOrderId() != null) next = "REVERSING";
         var update = Wrappers.<SalonDouyinVoucher>lambdaUpdate()
                 .eq(SalonDouyinVoucher::getTenantId, tenant())
                 .eq(SalonDouyinVoucher::getId, row.getId())
                 .eq(SalonDouyinVoucher::getStatus, row.getStatus())
-                .set(SalonDouyinVoucher::getStatus, outcome.status())
+                .set(SalonDouyinVoucher::getStatus, next)
                 .set(SalonDouyinVoucher::getTokenCipher, null)
                 .set(outcome.verifyId()!=null, SalonDouyinVoucher::getVerifyId, outcome.verifyId())
                 .set("CANCELLED".equals(outcome.status()), SalonDouyinVoucher::getCancelledAt, now());
         if (mapper.update(null, update) != 1) throw new BizException("核销状态已变更，请刷新台账");
+        if (Set.of("POSTING","REVERSING").contains(next)) return orders.post(row);
         return converter.toVO(load(row.getId()));
     }
 
     @Override
+    public List<DouyinLineVO> options(Long storeId) {
+        staffAccess(storeId);
+        return orders.options(tenant(), null);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DouyinVoucherVO bind(Long id, DouyinPlanForm form) {
+        var row = load(id);
+        if (!row.getCreateBy().equals(SecurityUtils.getUserId()) || !"PREPARED".equals(row.getStatus())
+                || !row.getCreateTime().plusMinutes(5).isAfter(now())) throw new BizException("请本人重新验券");
+        return orders.bind(row, form);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.NEVER)
-    public DouyinVoucherVO verify(Long id) {
+    public DouyinVoucherVO verify(Long id, DouyinVerifyForm form) {
         var row = load(id);
         if (!row.getCreateBy().equals(SecurityUtils.getUserId())) throw new BizException("请本人重新验券");
         if ("VERIFIED".equals(row.getStatus())) return converter.toVO(row);
         if (!"PREPARED".equals(row.getStatus()) || !row.getCreateTime().plusMinutes(5).isAfter(now()))
             throw new BizException("当前记录不可核销，请刷新台账或重新验券");
+        orders.assign(row, form);
         claim(row, "VERIFYING", null);
         DouyinVoucherClient.Outcome result;
         try {
@@ -179,6 +211,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     @Override
     public DouyinVoucherVO check(Long id) {
         var row = load(id);
+        if (Set.of("POSTING", "REVERSING").contains(row.getStatus())) return orders.post(row);
         if (!Set.of("VERIFYING","UNKNOWN","CANCELLING","CANCEL_UNKNOWN").contains(row.getStatus()))
             throw new BizException("仅允许核对待确认记录");
         return finish(row, client.check(row));

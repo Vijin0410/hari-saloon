@@ -306,7 +306,8 @@ FROM (VALUES
   (85::int8, '会员余额',   '5', 5),
   (86::int8, '赠送余额',   '6', 6),
   (87::int8, '积分抵扣',   '7', 7),
-  (88::int8, '其他',       '8', 8)
+  (88::int8, '其他',       '8', 8),
+  (89::int8, '抖音团购',   '9', 9)
 ) AS v(id, name, value, sort)
 WHERE NOT EXISTS (SELECT 1 FROM sys_dict d WHERE d.type_code = 'pay_method' AND d.value = v.value AND d.tenant_id = 1);
 
@@ -482,7 +483,8 @@ SELECT v.*,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
  (270::bigint,20::bigint,'douyinVoucher',1,'douyin','biz/douyin/index','0,20','{"title":"抖音团购核销","icon":"ticket","rank":3,"showLink":true}',NULL),
  (271,270,'douyinList',4,NULL,NULL,'0,20,270','{"title":"查看核销台账"}','biz:douyin:list'),
  (272,270,'douyinVerify',4,NULL,NULL,'0,20,270','{"title":"验券与核销"}','biz:douyin:verify'),
- (273,270,'douyinCancel',4,NULL,NULL,'0,20,270','{"title":"撤销核销"}','biz:douyin:cancel')
+ (273,270,'douyinCancel',4,NULL,NULL,'0,20,270','{"title":"撤销核销"}','biz:douyin:cancel'),
+ (274,270,'douyinBind',4,NULL,NULL,'0,20,270','{"title":"绑定服务套餐"}','biz:douyin:bind')
 ) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id AND m.name=v.name AND m.deleted=0);
 
@@ -580,7 +582,8 @@ WITH RECURSIVE selected(role_id, menu_id) AS (
           'biz:myWork:list',
           'biz:commission:list',
           'biz:commission:confirm',
-          'biz:douyin:cancel'))
+          'biz:douyin:cancel',
+          'biz:douyin:bind'))
         OR (r.code = 'STORE_STAFF' AND m.perm IN (
           'biz:store:list',
           'biz:store:view',

@@ -34,12 +34,14 @@ public class DouyinVoucherClientTest {
     @Test public void rejectsEmptyAndMultiUseCertificates() throws Exception {
         var data = json.readTree("""
                 {"verify_token":"sample","certificates":[
-                  {"status":1,"certificate_id":981238716235456111,"sku":{"title":"剪发"},"encrypted_code":"example"},
+                  {"status":1,"certificate_id":981238716235456111,"sku":{"title":"剪发","sku_id":"01","product_id":"02"},"amount":{"pay_amount":4880},"encrypted_code":"example"},
                   {"status":1,"certificate_id":2,"sku":{"title":"次卡"},"encrypted_code":"other","time_card":{}}
                 ]}
                 """);
         var result = DouyinVoucherClient.parsePreparation(data);
         assertEquals(1,result.tickets().size());
+        assertEquals("01", result.tickets().get(0).sku());
+        assertEquals("48.80", result.tickets().get(0).paid().toPlainString());
         assertEquals("981238716235456111", result.tickets().get(0).id());
         assertThrows(RuntimeException.class,()->DouyinVoucherClient.parsePreparation(json.readTree("{}")));
     }

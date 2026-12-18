@@ -108,7 +108,7 @@ export function ReportPanels({
               render: (r) => (
                 <span>
                   {getDictText(r.payMethod_text)}
-                  {r.payMethod === 7 ? '（积分折算）' : ''}
+                  {r.payMethod === 7 ? '（积分折算）' : r.payMethod === 9 ? '（预计应收）' : ''}
                 </span>
               ),
             },

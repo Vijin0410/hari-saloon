@@ -125,7 +125,7 @@ export function OrderDetailDrawer({
           {canEditStaff && detail && [1, 2, 3].includes(detail.status) ? (
             <Button onClick={() => setStaffCorrectionOpen(true)} variant="secondary">更正人员</Button>
           ) : null}
-          {detail && (detail.status === 1 || detail.status === 2) && canRefund && (refundable > 0 || (detail.pointDeductAmount > 0 && detail.receivedAmount === 0)) ? (
+          {detail && (detail.status === 1 || detail.status === 2) && !detail.payments?.some(p => p.payMethod === 9) && canRefund && (refundable > 0 || (detail.pointDeductAmount > 0 && detail.receivedAmount === 0)) ? (
             <Button onClick={() => setRefundOpen(true)} variant="secondary">
               退款
             </Button>

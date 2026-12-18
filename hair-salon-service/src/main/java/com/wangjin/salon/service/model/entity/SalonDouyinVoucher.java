@@ -38,4 +38,24 @@ public class SalonDouyinVoucher extends BaseTenantEntity<Long> {
     private String codeCipher;
     /** 加密保存的验券凭据 */
     private String tokenCipher;
+    /** 抖音商品标识 */
+    private String productId;
+    /** 抖音规格标识 */
+    private String skuId;
+    /** 抖音订单标识 */
+    private String platformOrder;
+    /** 平台返回用户实付（元） */
+    private java.math.BigDecimal buyerPaid;
+    /** 核销套餐版本 */
+    private Long planId;
+    /** 核销主服务人员ID */
+    private Long staffId;
+    /** 核销助理ID */
+    private Long assistantId;
+    /** 关联消费订单ID */
+    private Long orderId;
+    /** 关联消费订单号 */
+    private String orderNo;
+    /** 套餐预计费前应收（元） */
+    private java.math.BigDecimal expectedAmount;
 }

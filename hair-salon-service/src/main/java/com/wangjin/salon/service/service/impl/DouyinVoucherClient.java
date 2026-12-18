@@ -28,7 +28,7 @@ public class DouyinVoucherClient {
     private final Sm4Cipher cipher;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
 
-    record Ticket(String id, String title, String encryptedCode) {}
+    record Ticket(String id, String title, String encryptedCode, String product, String sku, java.math.BigDecimal paid, String order) {}
     record Preparation(String token, List<Ticket> tickets) {}
     record Outcome(String status, String verifyId) {}
 
@@ -45,8 +45,8 @@ public class DouyinVoucherClient {
         if ("DEMO".equals(poi)) {
             if (!code.matches("88000[12]")) throw new BizException("演示券无效，请使用 880001 或 880002");
             List<Ticket> tickets = new ArrayList<>();
-            tickets.add(new Ticket("TEST-" + code.charAt(5) + "-A", "精致洗剪吹 · 单人", "demo-a"));
-            if ("880002".equals(code)) tickets.add(new Ticket("TEST-2-B", "头皮舒缓护理 · 单人", "demo-b"));
+            tickets.add(new Ticket("TEST-" + code.charAt(5) + "-A", "精致洗剪吹 · 单人", "demo-a", "P1", "S1", new java.math.BigDecimal("48.80"), "DEMO-" + code));
+            if ("880002".equals(code)) tickets.add(new Ticket("TEST-2-B", "头皮舒缓护理 · 单人", "demo-b", "P2", "S2", new java.math.BigDecimal("79.00"), "DEMO-" + code));
             return new Preparation(UUID.randomUUID().toString(), tickets);
         }
         Map<String,String> query = code.matches("[0-9]{6,32}") ? Map.of("code", code, "poi_id", poi)
@@ -94,7 +94,12 @@ public class DouyinVoucherClient {
             String encrypted = item.path("encrypted_code").asText("");
             if (item.hasNonNull("time_card") || item.hasNonNull("period_card")
                     || item.path("status").asInt(-1) != 1 || id.isBlank() || title.isBlank() || encrypted.isBlank()) continue;
-            tickets.add(new Ticket(id, title, encrypted));
+            var sku = item.path("sku");
+            var cents = item.path("amount").path("pay_amount");
+            var paid = cents.isIntegralNumber() && cents.canConvertToLong() && cents.asLong() >= 0
+                    && cents.asLong() <= 999999999999L ? java.math.BigDecimal.valueOf(cents.asLong(), 2) : null;
+            tickets.add(new Ticket(id, title, encrypted, sku.path("product_id").asText(null),
+                    sku.path("sku_id").asText(null), paid, data.path("order_id").asText(null)));
         }
         if (token.isBlank() || tickets.isEmpty()) throw new BizException("该门店暂无可用的普通团购券");
         return new Preparation(token, tickets);

@@ -8,4 +8,10 @@ import org.apache.ibatis.annotations.Param;
 @Mapper
 public interface SalonDouyinVoucherMapper extends BaseMapper<SalonDouyinVoucher> {
     boolean activeStaff(@Param("tenantId") Long tenantId, @Param("storeId") Long storeId, @Param("userId") Long userId);
+
+    record Plan(Long id, String itemsJson) {}
+
+    Plan plan(@Param("v") SalonDouyinVoucher voucher, @Param("id") Long id);
+
+    int bind(@Param("v") SalonDouyinVoucher voucher, @Param("plan") Plan plan, @Param("user") Long user);
 }

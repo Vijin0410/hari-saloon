@@ -4,7 +4,7 @@
 
 - GET `/api/v1/finance/issues/page` 复用财务日结查看权限和门店日期范围。核查支付、储值、充值批次和原始计提。涉及金额只定位核对项，禁止累加认定损失。
 
-- `/trade/douyin` 收银中心抖音核销。接口前缀 `/api/v1/douyin-vouchers`，GET /page 用 biz:douyin:list，POST /prepare、/{id}/verify、/{id}/check 用 biz:douyin:verify，POST /{id}/cancel 用 biz:douyin:cancel。核销写操作需启用员工与在店绑定，员工小程序可复用扫码查验接口。配置和演示见 docs/business-verification.md。
+- `/trade/douyin` 收银中心抖音核销。接口前缀 `/api/v1/douyin-vouchers`，GET /page 用 biz:douyin:list，POST /prepare、/{id}/verify、/{id}/check 用 biz:douyin:verify，POST /{id}/cancel 用 biz:douyin:cancel。核销写操作需启用员工与在店绑定，员工小程序可复用扫码查验接口。GET /options、POST /{id}/bind 用 biz:douyin:bind，verify 提交 planId、staffId、assistantId。POSTING/REVERSING 通过 check 补记本地订单。配置和演示见 docs/business-verification.md。
 
 - 本人工作台 `/my-work` 的 trend 返回当期有活动的每日汇总，前端补齐空日，独立于分类及分页。菜单 261、按钮 262、`biz:myWork:list`。GET `/api/v1/my-work/report` 接收 startDate/endDate（含首尾，最多366天）、sourceType（仅筛明细）、pageNum/pageSize（最多100）。`CommissionService.myWork` 强制当前租户、本人、可见门店，管理角色也不例外。工作量来自成交行，提成来自当期台账，口径见 docs/business-verification.md。
 

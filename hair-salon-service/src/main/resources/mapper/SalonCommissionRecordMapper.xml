@@ -81,6 +81,8 @@
             FROM salon_order o JOIN stores s ON s.id=o.store_id
             JOIN salon_order_item i ON i.tenant_id=o.tenant_id AND i.order_id=o.id AND i.deleted=0
             WHERE o.tenant_id=#{tenant} AND o.deleted=0 AND o.status IN (1,2,3)
+              AND NOT EXISTS (SELECT 1 FROM salon_douyin_voucher v WHERE v.tenant_id=o.tenant_id
+                  AND v.order_id=o.id AND v.deleted=0 AND v.status='CANCELLED')
               AND (i.staff_id=#{self} OR i.assistant_id=#{self})
               AND o.paid_time &gt;= #{q.startDate} AND o.paid_time &lt; #{q.endDate} + 1
             UNION ALL

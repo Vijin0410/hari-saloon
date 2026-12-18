@@ -4,6 +4,9 @@ import com.wangjin.common.result.PageResult;
 import com.wangjin.common.result.Result;
 import com.wangjin.salon.service.model.form.DouyinCancelForm;
 import com.wangjin.salon.service.model.form.DouyinPrepareForm;
+import com.wangjin.salon.service.model.form.DouyinPlanForm;
+import com.wangjin.salon.service.model.form.DouyinVerifyForm;
+import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
 import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
 import com.wangjin.salon.service.service.DouyinVoucherService;
@@ -37,11 +40,25 @@ public class DouyinVoucherController {
         return Result.success(service.prepare(form));
     }
 
+    @GetMapping("/options")
+    @Operation(summary = "套餐可选服务")
+    @PreAuthorize("hasAuthority('biz:douyin:bind')")
+    public Result<List<DouyinLineVO>> options(@RequestParam Long storeId) {
+        return Result.success(service.options(storeId));
+    }
+
+    @PostMapping("/{id}/bind")
+    @Operation(summary = "按查验结果绑定门店服务套餐")
+    @PreAuthorize("hasAuthority('biz:douyin:bind')")
+    public Result<DouyinVoucherVO> bind(@PathVariable Long id, @Valid @RequestBody DouyinPlanForm form) {
+        return Result.success(service.bind(id, form));
+    }
+
     @PostMapping("/{id}/verify")
     @Operation(summary = "确认核销一张券")
     @PreAuthorize("hasAuthority('biz:douyin:verify')")
-    public Result<DouyinVoucherVO> verify(@PathVariable Long id) {
-        return Result.success(service.verify(id));
+    public Result<DouyinVoucherVO> verify(@PathVariable Long id, @Valid @RequestBody DouyinVerifyForm form) {
+        return Result.success(service.verify(id, form));
     }
 
     @PostMapping("/{id}/cancel")

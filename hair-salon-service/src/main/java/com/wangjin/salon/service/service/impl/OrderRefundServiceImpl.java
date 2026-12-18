@@ -102,6 +102,9 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         SalonOrder order = orderMapper.selectOne(Wrappers.<SalonOrder>lambdaQuery().eq(SalonOrder::getId, orderId).last("FOR UPDATE"));
         Assert.notNull(order, "订单不存在");
         storePermissionService.assertStoreAccessible(order.getStoreId(), "无权限退款该订单");
+        if (orderPaymentMapper.selectCount(Wrappers.<SalonOrderPayment>lambdaQuery()
+                .eq(SalonOrderPayment::getOrderId, orderId).eq(SalonOrderPayment::getPayMethod, SalonOrderPayment.METHOD_DOUYIN)) > 0)
+            throw new BizException("请在抖音核销台账撤销，禁止线下退款");
         Assert.isTrue(order.getStatus() == SalonOrder.STATUS_PAID || order.getStatus() == SalonOrder.STATUS_PART_REFUNDED, "仅已支付订单可退款");
         BigDecimal refundable = order.getReceivedAmount().subtract(sumOccupied(orderId));
         if (form.getRefundAmount().compareTo(refundable) > 0) throw new BizException("退款金额不能超过可退金额 " + refundable.stripTrailingZeros().toPlainString());
@@ -327,6 +330,9 @@ public class OrderRefundServiceImpl implements OrderRefundService {
         SalonOrder order = orderMapper.selectById(orderId);
         Assert.notNull(order, "订单不存在");
         storePermissionService.assertStoreAccessible(order.getStoreId(), "无权限退款该订单");
+        if (orderPaymentMapper.selectCount(Wrappers.<SalonOrderPayment>lambdaQuery()
+                .eq(SalonOrderPayment::getOrderId, orderId).eq(SalonOrderPayment::getPayMethod, SalonOrderPayment.METHOD_DOUYIN)) > 0)
+            throw new BizException("请在抖音核销台账撤销，禁止线下退款");
         Assert.isTrue(order.getStatus() == SalonOrder.STATUS_PAID || order.getStatus() == SalonOrder.STATUS_PART_REFUNDED, "仅已支付订单可退款");
         BigDecimal available = order.getReceivedAmount().subtract(sumOccupied(orderId));
         Assert.isTrue(amount.signum() >= 0 && amount.compareTo(available) <= 0, "退款金额超出可退范围");

@@ -11,4 +11,15 @@
               AND su.store_id=#{storeId}
         )
     </select>
+    <select id="plan" resultType="com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper$Plan">
+        SELECT id,items_json FROM salon_douyin_plan
+        WHERE tenant_id=#{v.tenantId} AND store_id=#{v.storeId} AND poi_id=#{v.poiId}
+          AND product_id=#{v.productId} AND sku_id=#{v.skuId}
+        <if test="id!=null">AND id=#{id}</if>
+        ORDER BY id DESC LIMIT 1
+    </select>
+    <insert id="bind">
+        INSERT INTO salon_douyin_plan(id,tenant_id,store_id,poi_id,product_id,sku_id,items_json,create_by)
+        VALUES(#{plan.id},#{v.tenantId},#{v.storeId},#{v.poiId},#{v.productId},#{v.skuId},#{plan.itemsJson},#{user})
+    </insert>
 </mapper>

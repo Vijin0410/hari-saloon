@@ -14,7 +14,16 @@ export interface WorkRecord {
   status: string;
   direction: string;
 }
+export interface WorkDay {
+  businessDate: string;
+  serviceCount: string;
+  goodsCount: string;
+  rechargeAmount: number;
+  commissionAmount: number;
+  unpricedCount: string;
+}
 export interface WorkReport {
+  trend: WorkDay[];
   serviceCount: string;
   assistantCount: string;
   goodsCount: string;

@@ -51,6 +51,9 @@ public class MyWorkReportVO {
     @Schema(description = "明细总数")
     private long total;
 
+    @Schema(description = "有工作或提成变动的日期，独立于明细分类和分页")
+    private List<MyWorkDayVO> trend;
+
     @Schema(description = "本人记录")
     private List<MyWorkRecordVO> records;
 }

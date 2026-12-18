@@ -8,6 +8,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { RefreshCw, Scissors, ShoppingBag, Wallet, Coins } from 'lucide-react';
 import { rangeSchema, workRange, type WorkRange } from '@/features/myWork/model/myWorkSchemas';
 import type { WorkRecord, WorkReport, Source } from '@/features/myWork/model/myWorkTypes';
+import { WorkTrend } from '@/features/myWork/ui/WorkTrend';
 import { getMyWork } from '@/shared/api/modules/myWorkApi';
 import { formatCurrency as money } from '@/shared/lib/format';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -272,6 +273,16 @@ export function MyWorkPage() {
               <div className="text-xs">充值提成 {money(data.rechargeCommission)}</div>
             </StatCard>
           </div>
+          {range.startDate !== range.endDate && data.trend?.length > 0 && (
+            <WorkTrend
+              trend={data.trend}
+              range={range}
+              onDay={(date) => {
+                setSource(undefined);
+                apply({ startDate: date, endDate: date });
+              }}
+            />
+          )}
           {Number(data.unpricedCount) > 0 && (
             <Badge tone="warning">{data.unpricedCount} 条待定价或未匹配台账，未计入净提成</Badge>
           )}

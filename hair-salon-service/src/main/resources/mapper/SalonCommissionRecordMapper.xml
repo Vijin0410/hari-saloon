@@ -56,6 +56,10 @@
                     columnPrefix="detail_" notNullColumn="row_key" autoMapping="true">
             <id property="rowKey" column="row_key"/>
         </collection>
+        <collection property="trend" ofType="com.wangjin.salon.service.model.vo.MyWorkDayVO"
+                    columnPrefix="day_" notNullColumn="business_date" autoMapping="true">
+            <id property="businessDate" column="business_date"/>
+        </collection>
     </resultMap>
 
     <!-- PostgreSQL：按当前归属计工作量，按入账日计提成。更正前的计提、跨日冲回均独立保留。
@@ -123,14 +127,28 @@
                 count(*) FILTER (WHERE commission_amount IS NULL AND status NOT IN ('EXCLUDED','NO_SHARE')) unpriced_count
             FROM activity
         )
-        SELECT t.*,d.row_key detail_row_key,d.business_date detail_business_date,d.paid_time detail_paid_time,
+        , daily AS (
+            SELECT row_number() OVER (ORDER BY business_date) position_no, business_date,
+                COALESCE(sum(quantity) FILTER (WHERE source_type='SERVICE'),0) service_count,
+                COALESCE(sum(quantity) FILTER (WHERE source_type='GOODS'),0) goods_count,
+                COALESCE(sum(amount) FILTER (WHERE source_type='RECHARGE'),0) recharge_amount,
+                COALESCE(sum(commission_amount),0) commission_amount,
+                count(*) FILTER (WHERE commission_amount IS NULL AND status NOT IN ('EXCLUDED','NO_SHARE')) unpriced_count
+            FROM activity GROUP BY business_date
+        ), details AS (
+            SELECT p.*,row_number() OVER (ORDER BY business_date DESC,paid_time DESC NULLS LAST,row_key DESC) position_no
+            FROM (SELECT * FROM filtered ORDER BY business_date DESC,paid_time DESC NULLS LAST,row_key DESC
+                LIMIT #{q.pageSize} OFFSET #{offset}) p
+        )
+        <!-- 按行号并排返回两个独立集合，避免日期数乘以分页大小。 -->
+        SELECT t.*,a.business_date day_business_date,a.service_count day_service_count,
+            a.goods_count day_goods_count,a.recharge_amount day_recharge_amount,
+            a.commission_amount day_commission_amount,a.unpriced_count day_unpriced_count,
+            d.row_key detail_row_key,d.business_date detail_business_date,d.paid_time detail_paid_time,
             d.store_name detail_store_name,d.source_type detail_source_type,d.source_no detail_source_no,
             d.item_name detail_item_name,d.staff_role detail_staff_role,d.quantity detail_quantity,
             d.amount detail_amount,d.commission_amount detail_commission_amount,d.direction detail_direction,d.status detail_status
-        FROM totals t LEFT JOIN (
-            SELECT * FROM filtered ORDER BY business_date DESC,paid_time DESC NULLS LAST,row_key DESC
-            LIMIT #{q.pageSize} OFFSET #{offset}
-        ) d ON true
-        ORDER BY d.business_date DESC,d.paid_time DESC NULLS LAST,d.row_key DESC
+        FROM totals t LEFT JOIN (details d FULL JOIN daily a USING (position_no)) ON true
+        ORDER BY COALESCE(d.position_no,a.position_no)
     </select>
 </mapper>

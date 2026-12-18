@@ -133,6 +133,32 @@ public class CommissionIntegrationTest {
         publish(rule("SERVICE", "PERCENT", "0.2", "0.5")); order(100, 1, "0.05", 6L); service.accrueOrder(100L); service.accrueOrder(100L);
         assertEquals(2, report().getRecords().size()); amount("0.01", report().getCommissionAmount()); amount("0.05", report().getFaceAmount());
     }
+    @Test public void workTrendUsesAllDaysEvenOnAnEmptyFilteredPage() {
+        publish(rule("SERVICE","PERCENT","0.2","0"));
+        order(100,1,"100",null);
+        service.accrueOrder(100L);
+        refund(300,100,"30");
+        jdbc.update("UPDATE salon_commission_record SET business_date=? WHERE direction='REFUND'", DATE.plusDays(2));
+        var q = new com.wangjin.salon.service.model.query.MyWorkQuery();
+        q.setStartDate(DATE); q.setEndDate(DATE.plusDays(2)); q.setPageSize(1);
+        login(1, "STORE_STAFF");
+        var result = service.myWork(q);
+        assertEquals(2, result.getTrend().size());
+        assertEquals(1, result.getRecords().size());
+        assertEquals(DATE,result.getTrend().get(0).getBusinessDate());
+        assertEquals(1,result.getTrend().get(0).getServiceCount());
+        assertEquals(0,result.getTrend().get(1).getServiceCount());
+        amount("20",result.getTrend().get(0).getCommissionAmount());
+        amount("-6",result.getTrend().get(1).getCommissionAmount());
+        q.setSourceType("GOODS");
+        var filtered = service.myWork(q);
+        assertEquals(0,filtered.getTotal());
+        assertTrue(filtered.getRecords().isEmpty());
+        assertEquals(result.getTrend(),filtered.getTrend());
+        login(2, "TENANT_ADMIN");
+        assertTrue(service.myWork(q).getTrend().isEmpty());
+    }
+
     @Test public void mixedBasketUsesLineRulesAndConservesOddCents() {
         publish(rule("SERVICE","PERCENT","0.25","0.5"));
         publish(rule("GOODS","FIXED","3.33","0"));

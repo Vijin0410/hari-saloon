@@ -35,7 +35,7 @@ public final class PresetRoleMenus {
             "biz:rechargeActivity:list", "biz:rechargeActivity:view", "biz:rechargeActivity:add", "biz:rechargeActivity:edit", "biz:rechargeActivity:delete",
             "biz:memberSettings:list", "biz:finance:list", "biz:finance:settle", "biz:finance:export", "biz:report:list",
             "biz:pay:reconcile:view", "biz:pay:reconcile:import", "biz:pay:reconcile:confirm",
-            "biz:commission:list", "biz:commission:confirm"
+            "biz:myWork:list", "biz:commission:list", "biz:commission:confirm"
     );
 
     /** 员工负责接待、收银及本人业绩查看；不授权退款、调资、配置及全店财务。 */
@@ -46,7 +46,7 @@ public final class PresetRoleMenus {
             "biz:serviceCategory:list", "biz:serviceCategory:view", "biz:serviceItem:list", "biz:serviceItem:view",
             "biz:goodsCategory:list", "biz:goodsCategory:view", "biz:goods:list", "biz:goods:view",
             "biz:order:list", "biz:order:view", "biz:order:add", "biz:order:pay",
-            "biz:recharge:list", "biz:recharge:view", "biz:commission:list"
+            "biz:recharge:list", "biz:recharge:view", "biz:myWork:list", "biz:commission:list"
     );
 
     private PresetRoleMenus() {

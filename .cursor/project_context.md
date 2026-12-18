@@ -1,5 +1,9 @@
 # 项目上下文记忆
 
+## 最近更新（2026-12-18）
+
+- 本人工作台 `/my-work`，菜单 261、按钮 262、`biz:myWork:list`。GET `/api/v1/my-work/report` 接收 startDate/endDate（含首尾，最多366天）、sourceType（仅筛明细）、pageNum/pageSize（最多100）。`CommissionService.myWork` 强制当前租户、本人、可见门店，管理角色也不例外。工作量来自成交行，提成来自当期台账，口径见 docs/business-verification.md。
+
 ## 会员更新与绩效报表（2026-12-07）
 
 - 会员 `PUT /api/v1/members/{id}/update` 使用 `MemberUpdateForm + JsonNullable` 与注册模块，MapStruct合并可编辑字段，事务内锁定原记录；null清空/缺省保持，资产字段不参与写入。前端空值显式null，当前停用等级额外回显保留。新增仍用`MemberForm`。

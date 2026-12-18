@@ -25,3 +25,21 @@ COMMENT ON COLUMN salon_order_item.price IS '收银确认的等级折扣前单�
 -- ============================================================================
 ALTER TABLE salon_order_item ADD COLUMN IF NOT EXISTS commissionable int4;
 COMMENT ON COLUMN salon_order_item.commissionable IS '是否计算提成快照（1=是 0=否；历史空值沿用原计提规则）';
+
+-- 2026-12-18 我的业绩。前置为已初始化的系统菜单与角色表，261、262 须空闲或已部署本菜单。
+-- 仅补齐预置角色的本人查看权限，不授予全店报表、确认或月结，不修改历史业务数据。
+BEGIN;
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT 261,0,'myWork',1,'/my-work','biz/my-work/index','0','{"title":"我的业绩","icon":"scissors","rank":0,"showLink":true}',NULL,1,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id=261 AND name='myWork' AND deleted=0);
+
+INSERT INTO sys_menu(id,parent_id,name,type,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT 262,261,'myWorkList',4,'0,261','{"title":"查看本人服务与提成"}','biz:myWork:list',1,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id=262 AND perm='biz:myWork:list' AND deleted=0);
+
+INSERT INTO sys_role_menu(role_id,menu_id,type)
+SELECT r.id,m.id,1 FROM sys_role r CROSS JOIN sys_menu m
+WHERE r.deleted=0 AND m.deleted=0 AND m.id IN (261,262)
+  AND ((r.code='ROOT' AND r.tenant_id=1) OR r.code IN ('TENANT_ADMIN','STORE_MANAGER','STORE_STAFF'))
+ON CONFLICT (role_id,menu_id,type) DO NOTHING;
+COMMIT;

@@ -9,6 +9,7 @@ import com.wangjin.salon.service.mapper.*;
 import com.wangjin.salon.service.model.entity.*;
 import com.wangjin.salon.service.model.form.*;
 import com.wangjin.salon.service.model.query.CommissionQuery;
+import com.wangjin.salon.service.model.query.MyWorkQuery;
 import com.wangjin.salon.service.model.vo.*;
 import com.wangjin.salon.service.service.*;
 import com.wangjin.salon.system.mapper.SysUserMapper;
@@ -318,6 +319,19 @@ public class CommissionServiceImpl implements CommissionService {
         if (staffId == null) return "待补归属";
         var user = userMapper.selectById(staffId);
         return user == null ? "待补归属" : user.getNickname() == null ? user.getUsername() : user.getNickname();
+    }
+
+    @Override
+    public MyWorkReportVO myWork(MyWorkQuery query) {
+        Long self = SecurityUtils.getUserId();
+        Long tenant = SecurityUtils.getTenantId();
+        if (self == null || self <= 0 || tenant == null) throw new BizException("请先登录并选择租户");
+        if (query.getEndDate().isBefore(query.getStartDate())
+                || query.getEndDate().isAfter(query.getStartDate().plusDays(365))) {
+            throw new BizException("日期范围须为1至366天");
+        }
+        return recordMapper.myWork(query, tenant, self, storePermission.currentScope(),
+                (long) (query.getPageNum() - 1) * query.getPageSize());
     }
 
     private Long reportSelf() {

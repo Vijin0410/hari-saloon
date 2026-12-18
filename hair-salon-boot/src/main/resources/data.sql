@@ -678,6 +678,14 @@ FROM salon_recharge_activity a
 WHERE o.activity_id = a.id AND o.activity_version_no IS NULL;
 -- @development-end
 
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT 261,0,'myWork',1,'/my-work','biz/my-work/index','0','{"title":"我的业绩","icon":"scissors","rank":0,"showLink":true}',NULL,1,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id=261 AND name='myWork' AND deleted=0);
+
+INSERT INTO sys_menu(id,parent_id,name,type,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT 262,261,'myWorkList',4,'0,261','{"title":"查看本人服务与提成"}','biz:myWork:list',1,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id=262 AND perm='biz:myWork:list' AND deleted=0);
+
 -- @preset-role-menus-begin
 -- 由 scripts/sync_init_data.py 按 PresetRoleMenus 生成；所有菜单插入完成后才授权。
 -- 只补充缺失授权，不覆盖已有角色的人工配置；新建租户由相同 Java 模板初始化。
@@ -767,6 +775,7 @@ WITH RECURSIVE selected(role_id, menu_id) AS (
           'biz:pay:reconcile:view',
           'biz:pay:reconcile:import',
           'biz:pay:reconcile:confirm',
+          'biz:myWork:list',
           'biz:commission:list',
           'biz:commission:confirm'))
         OR (r.code = 'STORE_STAFF' AND m.perm IN (
@@ -793,6 +802,7 @@ WITH RECURSIVE selected(role_id, menu_id) AS (
           'biz:order:pay',
           'biz:recharge:list',
           'biz:recharge:view',
+          'biz:myWork:list',
           'biz:commission:list'))
     )
     UNION

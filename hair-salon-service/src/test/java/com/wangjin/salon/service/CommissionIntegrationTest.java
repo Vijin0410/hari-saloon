@@ -92,6 +92,43 @@ public class CommissionIntegrationTest {
         Map<String, Object> values = jdbc.queryForMap("SELECT COALESCE(SUM(commission_amount),0) AS commission, COALESCE(SUM(face_amount),0) AS face, COALESCE(SUM(labor_basis),0) AS labor FROM salon_commission_record WHERE source_id=? AND staff_id=?", sourceId, staffId);
         amount(commission, (BigDecimal) values.get("commission")); amount(face, (BigDecimal) values.get("face")); amount(labor, (BigDecimal) values.get("labor"));
     }
+    @Test public void myWorkSeparatesParticipationFromAccountingAndNeverShowsOtherStaff() {
+        publish(rule("SERVICE", "PERCENT", "0.2", "0.25"));
+        order(100, 1, "100", 6L);
+        order(101, 1, "120", null);
+        order(102, 2, "30", null);
+        order(103, 1, "90", null);
+        order(104, 1, "50", null);
+        jdbc.update("UPDATE salon_order_item SET commissionable=0,quantity=2 WHERE order_id=101");
+        jdbc.update("UPDATE salon_order_item SET staff_id=6 WHERE order_id=103");
+        jdbc.update("UPDATE salon_order SET store_id=2 WHERE id=104");
+        for (long id=100; id<=104; id++) service.accrueOrder(id);
+        var q = new com.wangjin.salon.service.model.query.MyWorkQuery();
+        q.setStartDate(DATE); q.setEndDate(DATE); q.setPageSize(1);
+        login(1, "STORE_STAFF");
+        var result = service.myWork(q);
+        assertEquals(3, result.getTotal());
+        assertEquals(3, result.getServiceCount());
+        assertEquals(1, result.getRecords().size());
+        assertNotNull(result.getRecords().get(0).getRowKey());
+        assertEquals(1, result.getUnpricedCount());
+        amount("15", result.getCommissionAmount());
+        amount("30", result.getGoodsAmount());
+        q.setSourceType("GOODS");
+        assertEquals(1, service.myWork(q).getTotal());
+        amount("15", service.myWork(q).getCommissionAmount());
+        q.setSourceType(null);
+        login(1, "TENANT_ADMIN");
+        assertEquals(4, service.myWork(q).getTotal());
+        refund(300,100,"50");
+        jdbc.update("UPDATE salon_commission_record SET business_date=? WHERE direction='REFUND'", DATE.plusDays(1));
+        q.setStartDate(DATE.plusDays(1)); q.setEndDate(DATE.plusDays(1));
+        assertEquals(0, service.myWork(q).getServiceCount());
+        amount("-7.50", service.myWork(q).getCommissionAmount());
+        login(2, "TENANT_ADMIN");
+        assertTrue(service.myWork(q).getRecords().isEmpty());
+    }
+
     @Test public void percentPoolSplitsWithRemainderAndIsIdempotent() {
         publish(rule("SERVICE", "PERCENT", "0.2", "0.5")); order(100, 1, "0.05", 6L); service.accrueOrder(100L); service.accrueOrder(100L);
         assertEquals(2, report().getRecords().size()); amount("0.01", report().getCommissionAmount()); amount("0.05", report().getFaceAmount());

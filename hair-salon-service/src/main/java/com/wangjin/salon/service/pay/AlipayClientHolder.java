@@ -1,6 +1,7 @@
 package com.wangjin.salon.service.pay;
 
 import cn.hutool.core.util.StrUtil;
+import com.alipay.api.AlipayApiException;
 import com.alipay.api.AlipayClient;
 import com.alipay.api.AlipayConfig;
 import com.alipay.api.DefaultAlipayClient;
@@ -72,7 +73,7 @@ public class AlipayClientHolder {
      * 网关 http:// 自动升级 https://（防呆，支付宝网关全站支持 https）。
      */
     public AlipayClient buildClient(String appId, String privateKeyPlain, String alipayPublicKeyPlain)
-            throws com.alipay.api.AlipayApiException {
+            throws AlipayApiException {
         AlipayConfig config = new AlipayConfig();
         config.setAppId(appId);
         config.setPrivateKey(normalizeKey(privateKeyPlain));

@@ -9,12 +9,15 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 
+import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
-import org.springframework.web.util.UriUtils;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.*;
 
@@ -28,7 +31,7 @@ public class DouyinVoucherClient {
     private final Sm4Cipher cipher;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
 
-    record Ticket(String id, String title, String encryptedCode, String product, String sku, java.math.BigDecimal paid, String order) {}
+    record Ticket(String id, String title, String encryptedCode, String product, String sku, BigDecimal paid, String order) {}
     record Preparation(String token, List<Ticket> tickets) {}
     record Outcome(String status, String verifyId) {}
 
@@ -45,10 +48,10 @@ public class DouyinVoucherClient {
         if ("DEMO".equals(poi)) {
             if (!code.matches("88000[123]")) throw new BizException("演示券无效，请使用 880001、880002 或 880003");
             if ("880003".equals(code)) return new Preparation(UUID.randomUUID().toString(), List.of(
-                    new Ticket("TEST-3-A","会员储值 · 充399赠101","demo-c","P3","S3",new java.math.BigDecimal("399.00"),"DEMO-880003")));
+                    new Ticket("TEST-3-A","会员储值 · 充399赠101","demo-c","P3","S3",new BigDecimal("399.00"),"DEMO-880003")));
             List<Ticket> tickets = new ArrayList<>();
-            tickets.add(new Ticket("TEST-" + code.charAt(5) + "-A", "精致洗剪吹 · 单人", "demo-a", "P1", "S1", new java.math.BigDecimal("48.80"), "DEMO-" + code));
-            if ("880002".equals(code)) tickets.add(new Ticket("TEST-2-B", "头皮舒缓护理 · 单人", "demo-b", "P2", "S2", new java.math.BigDecimal("79.00"), "DEMO-" + code));
+            tickets.add(new Ticket("TEST-" + code.charAt(5) + "-A", "精致洗剪吹 · 单人", "demo-a", "P1", "S1", new BigDecimal("48.80"), "DEMO-" + code));
+            if ("880002".equals(code)) tickets.add(new Ticket("TEST-2-B", "头皮舒缓护理 · 单人", "demo-b", "P2", "S2", new BigDecimal("79.00"), "DEMO-" + code));
             return new Preparation(UUID.randomUUID().toString(), tickets);
         }
         Map<String,String> query = code.matches("[0-9]{6,32}") ? Map.of("code", code, "poi_id", poi)
@@ -67,7 +70,7 @@ public class DouyinVoucherClient {
                 return scanObject(response.headers().firstValue("Location").orElse(""));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new BizException("短链解析失败，请手输券码");
         }
         throw new BizException("未识别抖音团购码，请刷新或手输券码");
@@ -78,7 +81,7 @@ public class DouyinVoucherClient {
             String query = URI.create(location).getRawQuery();
             if (query != null) {
                 var values = Arrays.stream(query.split("&")).filter(q -> q.startsWith("object_id="))
-                        .map(q -> UriUtils.decode(q.substring(10), java.nio.charset.StandardCharsets.UTF_8)).toList();
+                        .map(q -> UriUtils.decode(q.substring(10), StandardCharsets.UTF_8)).toList();
                 if (values.size() == 1 && values.get(0).matches("[A-Za-z0-9+/=_-]+")) return values.get(0);
             }
         } catch (IllegalArgumentException ignored) {
@@ -99,7 +102,7 @@ public class DouyinVoucherClient {
             var sku = item.path("sku");
             var cents = item.path("amount").path("pay_amount");
             var paid = cents.isIntegralNumber() && cents.canConvertToLong() && cents.asLong() >= 0
-                    && cents.asLong() <= 999999999999L ? java.math.BigDecimal.valueOf(cents.asLong(), 2) : null;
+                    && cents.asLong() <= 999999999999L ? BigDecimal.valueOf(cents.asLong(), 2) : null;
             tickets.add(new Ticket(id, title, encrypted, sku.path("product_id").asText(null),
                     sku.path("sku_id").asText(null), paid, data.path("order_id").asText(null)));
         }
@@ -194,7 +197,7 @@ public class DouyinVoucherClient {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new BizException("抖音请求中断");
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             throw new BizException("抖音响应异常，请核对平台记录");
         }
     }

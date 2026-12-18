@@ -3,7 +3,6 @@ package com.wangjin.salon.service.model.query;
 import lombok.Data;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
-import java.math.BigDecimal;
 
 @Data
 @Schema(description = "月度成本查询")

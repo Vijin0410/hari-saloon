@@ -21,6 +21,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * 支付宝支付回调处理（验签 + 确认入账）。
@@ -69,8 +70,8 @@ public class AlipayNotifyService {
             throw new BizException("租户未启用支付宝支付渠道");
         }
         verifySignature(cfg, params);
-        if (!java.util.Objects.equals(cfg.getAppId(), params.get("app_id"))
-                || (cn.hutool.core.util.StrUtil.isNotBlank(cfg.getMchId()) && !cfg.getMchId().equals(params.get("seller_id")))) {
+        if (!Objects.equals(cfg.getAppId(), params.get("app_id"))
+                || (StrUtil.isNotBlank(cfg.getMchId()) && !cfg.getMchId().equals(params.get("seller_id")))) {
             throw new BizException("支付宝通知商户号或AppID与本租户配置不一致");
         }
 

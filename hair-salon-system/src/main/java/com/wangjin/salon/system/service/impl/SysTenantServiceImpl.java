@@ -8,15 +8,15 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.wangjin.common.constant.SystemConstants;
-import com.wangjin.common.exception.BizException;
-import com.wangjin.common.security.util.SecurityUtils;
-import com.wangjin.common.security.context.UserContext;
 import com.wangjin.common.enums.DataScopeEnum;
 import com.wangjin.common.enums.StatusEnum;
+import com.wangjin.common.exception.BizException;
+import com.wangjin.common.security.context.UserContext;
+import com.wangjin.common.security.util.SecurityUtils;
 import com.wangjin.common.web.model.Option;
 import com.wangjin.salon.system.config.SalonProperties;
-import com.wangjin.salon.system.constant.RoleCodes;
 import com.wangjin.salon.system.constant.PresetRoleMenus;
+import com.wangjin.salon.system.constant.RoleCodes;
 import com.wangjin.salon.system.converter.TenantConverter;
 import com.wangjin.salon.system.mapper.SysMenuMapper;
 import com.wangjin.salon.system.mapper.SysTenantMapper;
@@ -42,10 +42,12 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Arrays;
-import java.util.List;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 /**
  * 租户：CRUD + 开通时初始化预置角色 / 管理员（可选联合创建初始门店）。
@@ -154,8 +156,8 @@ public class SysTenantServiceImpl extends ServiceImpl<SysTenantMapper, SysTenant
     private void bootstrapTenant(Long tenantId,
                                  String adminUsername, String adminNickname, String rawPassword,
                                  InitialStoreInfo store,
-                                 java.util.List<String> syncModules,
-                                 java.util.List<String> syncDictTypes) {
+                                 List<String> syncModules,
+                                 List<String> syncDictTypes) {
         // 租户内管理员（本租户全部数据，不含租户管理）；ROOT 是系统管理员，仅默认租户，不在开通时创建
         SysRole tenantAdmin = savePresetRole("租户管理员", RoleCodes.TENANT_ADMIN.getCode(), 1, DataScopeEnum.ALL.getValue(), tenantId);
         SysRole manager = savePresetRole("店长", RoleCodes.STORE_MANAGER.getCode(), 2, DataScopeEnum.ALL.getValue(), tenantId);
@@ -190,9 +192,9 @@ public class SysTenantServiceImpl extends ServiceImpl<SysTenantMapper, SysTenant
 
         // 按勾选模块从默认租户复制通用数据；空则默认全部（会员等级 / 会员标签），开箱即用。
         // 字典按 syncDictTypes 勾选的类型编码同步（空则不同步字典，新租户下拉/翻译回落通用）。
-        java.util.Set<String> modules = (syncModules == null || syncModules.isEmpty())
-                ? java.util.Set.of("memberLevel", "memberTag")
-                : new java.util.HashSet<>(syncModules);
+        Set<String> modules = (syncModules == null || syncModules.isEmpty())
+                ? Set.of("memberLevel", "memberTag")
+                : new HashSet<>(syncModules);
         if (modules.contains("memberLevel")) {
             memberPort.copyMemberLevel(SystemConstants.DEFAULT_TENANT_ID);
         }

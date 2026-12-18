@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Schema(description = "租户表单")
@@ -55,9 +56,9 @@ public class TenantForm {
 
     /** 开通时同步的通用数据模块（仅新增；可选值 memberLevel/memberTag；空则默认全部） */
     @Schema(description = "开通时同步的通用数据模块（仅新增；memberLevel/memberTag，空则默认全部）")
-    private java.util.List<String> syncModules;
+    private List<String> syncModules;
 
     /** 开通时同步的字典类型编码（仅新增；从默认租户复制勾选类型的字典值；空则不同步字典） */
     @Schema(description = "开通时同步的字典类型编码（仅新增；从默认租户复制勾选类型，空则不同步字典）")
-    private java.util.List<String> syncDictTypes;
+    private List<String> syncDictTypes;
 }

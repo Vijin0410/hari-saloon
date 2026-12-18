@@ -4,11 +4,13 @@ import com.wangjin.common.exception.BizException;
 import com.wangjin.salon.service.pay.AlipayNotifyService;
 import com.wangjin.salon.service.pay.WxpayNotifyService;
 import com.wangjin.salon.service.pay.WxpayRefundNotifyService;
+import com.wechat.pay.java.core.notification.RequestParam.Builder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -57,15 +59,13 @@ public class PayNotifyController {
             return fail(HttpStatus.BAD_REQUEST, "回调参数缺失");
         }
         try {
-            // 与 Spring @RequestParam 同名冲突，wechatpay 的回调参数用全限定名构造
-            com.wechat.pay.java.core.notification.RequestParam requestParam =
-                    new com.wechat.pay.java.core.notification.RequestParam.Builder()
-                            .serialNumber(serial)
-                            .nonce(nonce)
-                            .timestamp(timestamp)
-                            .signature(signature)
-                            .body(body)
-                            .build();
+            var requestParam = new Builder()
+                    .serialNumber(serial)
+                    .nonce(nonce)
+                    .timestamp(timestamp)
+                    .signature(signature)
+                    .body(body)
+                    .build();
             wxpayNotifyService.handle(tenantId, requestParam);
             return ResponseEntity.ok(Map.of("code", "SUCCESS", "message", "成功"));
         } catch (BizException e) {
@@ -86,7 +86,7 @@ public class PayNotifyController {
      * 支付宝公钥 RSA2 验签（tenantId 伪造会导致验签失败）；成功应答纯文本 success。
      */
     @Operation(summary = "支付宝支付回调（免鉴权，验签兜底）")
-    @PostMapping(value = "/notify/alipay/{tenantId}", produces = org.springframework.http.MediaType.TEXT_PLAIN_VALUE)
+    @PostMapping(value = "/notify/alipay/{tenantId}", produces = MediaType.TEXT_PLAIN_VALUE)
     public String alipayNotify(@PathVariable("tenantId") Long tenantId, @RequestParam Map<String, String> params) {
         if (tenantId == null) {
             log.warn("支付宝回调缺少租户参数");
@@ -125,14 +125,13 @@ public class PayNotifyController {
             return fail(HttpStatus.BAD_REQUEST, "回调参数缺失");
         }
         try {
-            com.wechat.pay.java.core.notification.RequestParam requestParam =
-                    new com.wechat.pay.java.core.notification.RequestParam.Builder()
-                            .serialNumber(serial)
-                            .nonce(nonce)
-                            .timestamp(timestamp)
-                            .signature(signature)
-                            .body(body)
-                            .build();
+            var requestParam = new Builder()
+                    .serialNumber(serial)
+                    .nonce(nonce)
+                    .timestamp(timestamp)
+                    .signature(signature)
+                    .body(body)
+                    .build();
             wxpayRefundNotifyService.handle(tenantId, requestParam);
             return ResponseEntity.ok(Map.of("code", "SUCCESS", "message", "成功"));
         } catch (BizException e) {

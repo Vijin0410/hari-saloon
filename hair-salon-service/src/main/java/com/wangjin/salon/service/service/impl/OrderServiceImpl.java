@@ -1,6 +1,7 @@
 package com.wangjin.salon.service.service.impl;
 
 import cn.hutool.core.lang.Assert;
+import cn.hutool.core.util.IdUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -18,7 +19,6 @@ import com.wangjin.salon.service.mapper.SalonPayRecordMapper;
 import com.wangjin.salon.service.mapper.SalonServiceItemMapper;
 import com.wangjin.salon.service.model.entity.SalonGoods;
 import com.wangjin.salon.service.model.entity.SalonMember;
-import com.wangjin.salon.service.model.entity.SalonMemberBalance;
 import com.wangjin.salon.service.model.entity.SalonMemberLevel;
 import com.wangjin.salon.service.model.entity.SalonOrder;
 import com.wangjin.salon.service.model.entity.SalonOrderItem;
@@ -40,17 +40,21 @@ import com.wangjin.salon.service.pay.AlipayChannelService;
 import com.wangjin.salon.service.pay.PayChannel;
 import com.wangjin.salon.service.pay.PayPrepayCommand;
 import com.wangjin.salon.service.pay.WxpayChannelService;
+import com.wangjin.salon.service.service.CommissionService;
 import com.wangjin.salon.service.service.MemberAssetService;
 import com.wangjin.salon.service.service.MemberBalanceBatchService;
 import com.wangjin.salon.service.service.MemberLevelService;
+import com.wangjin.salon.service.service.MemberSettingsService;
 import com.wangjin.salon.service.service.OrderRefundService;
 import com.wangjin.salon.service.service.OrderService;
+import com.wangjin.salon.service.service.OrderStaffService;
 import com.wangjin.salon.service.service.SalonStorePermissionService;
 import com.wangjin.salon.service.service.TenantPayConfigService;
 import com.wangjin.salon.system.mapper.SysUserMapper;
 import com.wangjin.salon.system.model.entity.SysUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,7 +66,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -81,8 +84,8 @@ public class OrderServiceImpl implements OrderService {
     private final SysUserMapper sysUserMapper;
     private final MemberAssetService memberAssetService;
     private final MemberBalanceBatchService memberBalanceBatchService;
-    private final com.wangjin.salon.service.service.CommissionService commissionService;
-    private final com.wangjin.salon.service.service.MemberSettingsService memberSettingsService;
+    private final CommissionService commissionService;
+    private final MemberSettingsService memberSettingsService;
     private final MemberLevelService memberLevelService;
     private final SalonStorePermissionService storePermissionService;
     private final SalonPayRecordMapper payRecordMapper;
@@ -90,7 +93,7 @@ public class OrderServiceImpl implements OrderService {
     private final OrderRefundService orderRefundService;
     private final List<PayChannel> payChannels;
     private final PayProperties payProperties;
-    private final com.wangjin.salon.service.service.OrderStaffService orderStaffService;
+    private final OrderStaffService orderStaffService;
 
     /** 余额桶：1本金 2赠送 */
     private static final int BUCKET_PRINCIPAL = 1;
@@ -156,7 +159,7 @@ public class OrderServiceImpl implements OrderService {
         OrderDetailVO vo = new OrderDetailVO();
         OrderPageVO base = orderMapper.getOrderById(order.getId());
         if (base != null) {
-            org.springframework.beans.BeanUtils.copyProperties(base, vo);
+            BeanUtils.copyProperties(base, vo);
         }
         vo.setStoreId(order.getStoreId());
         vo.setPointDeductPoints(order.getPointDeductPoints());
@@ -581,7 +584,7 @@ public class OrderServiceImpl implements OrderService {
         subtotalTotal = subtotalTotal.setScale(2, RoundingMode.UNNECESSARY);
         SalonOrder order = new SalonOrder();
         order.setStoreId(form.getStoreId());
-        order.setOrderNo("SO" + cn.hutool.core.util.IdUtil.getSnowflakeNextIdStr());
+        order.setOrderNo("SO" + IdUtil.getSnowflakeNextIdStr());
         order.setMemberId(form.getMemberId());
         order.setItemAmount(itemAmount);
         order.setDiscountAmount(itemAmount.subtract(subtotalTotal));

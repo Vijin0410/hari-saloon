@@ -12,6 +12,7 @@ import com.wangjin.salon.service.mapper.*;
 import com.wangjin.salon.service.model.entity.*;
 import com.wangjin.salon.service.model.form.OrderStaffCorrectionForm;
 import com.wangjin.salon.service.model.vo.OrderStaffOptionVO;
+import com.wangjin.salon.service.service.CommissionService;
 import com.wangjin.salon.service.service.SalonStorePermissionService;
 import com.wangjin.salon.service.service.impl.OrderStaffServiceImpl;
 import com.wangjin.salon.system.mapper.SysUserMapper;
@@ -24,6 +25,7 @@ import org.junit.Test;
 import org.mapstruct.factory.Mappers;
 import org.mockito.ArgumentCaptor;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -57,7 +59,7 @@ public class OrderStaffServiceTest {
         SysUserMapper users = mock(SysUserMapper.class);
         service = new OrderStaffServiceImpl(staffMapper, mock(SalonStoreMapper.class), orderMapper,
                 itemMapper, changeMapper, users, mock(SalonStorePermissionService.class),
-                Mappers.getMapper(OrderStaffChangeConverter.class), mock(com.wangjin.salon.service.service.CommissionService.class));
+                Mappers.getMapper(OrderStaffChangeConverter.class), mock(CommissionService.class));
         order = new SalonOrder();
         order.setId(1L); order.setTenantId(1L); order.setStoreId(10L); order.setStatus(SalonOrder.STATUS_PAID);
         item = item(11L, 101L, 102L);
@@ -90,7 +92,7 @@ public class OrderStaffServiceTest {
     private OrderStaffCorrectionForm form(SalonOrderItem... original) {
         OrderStaffCorrectionForm form = new OrderStaffCorrectionForm();
         form.setReason("  补正原人员  ");
-        form.setItems(java.util.Arrays.stream(original).map(row -> {
+        form.setItems(Arrays.stream(original).map(row -> {
             OrderStaffCorrectionForm.Item value = new OrderStaffCorrectionForm.Item();
             value.setOrderItemId(row.getId()); value.setStaffId(row.getStaffId()); value.setAssistantId(row.getAssistantId());
             value.setExpectedStaffId(row.getStaffId()); value.setExpectedAssistantId(row.getAssistantId());

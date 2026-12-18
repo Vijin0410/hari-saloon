@@ -28,8 +28,10 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Tag(name = "18.收银订单接口")
@@ -144,7 +146,7 @@ public class OrderController {
     @GetMapping("/{id}/refund-preview")
     @PreAuthorize("hasAuthority('biz:order:refund')")
     public Result<OrderRefundVO> refundPreview(@PathVariable Long id,
-            @org.springframework.web.bind.annotation.RequestParam java.math.BigDecimal amount) {
+            @RequestParam BigDecimal amount) {
         return Result.success(orderRefundService.preview(id, amount));
     }
 

@@ -3,6 +3,7 @@ package com.wangjin.salon.service.service;
 import com.wangjin.salon.service.model.entity.SalonRechargeOrder;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 
 /** 储值批次领域服务，统一处理充值批次、比例核销和原构成退款。 */
@@ -36,7 +37,7 @@ public interface MemberBalanceBatchService {
     void adjust(Long memberId, int balanceType, BigDecimal changeAmount, String remark);
 
     /** 处理会员已到期的解冻和赠送失效，使用北京时间边界。 */
-    int processDue(Long memberId, java.time.LocalDateTime now);
+    int processDue(Long memberId, LocalDateTime now);
 
     /** 当前租户内批次解冻与过期。 */
     int processDue();

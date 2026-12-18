@@ -2,19 +2,26 @@ package com.wangjin.salon.service;
 
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
+import com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wangjin.common.exception.BizException;
 import com.wangjin.common.mybatis.config.MybatisPlusConfig;
 import com.wangjin.common.security.context.LoginUser;
 import com.wangjin.common.security.context.UserContext;
 import com.wangjin.salon.service.config.PayProperties;
 import com.wangjin.salon.service.converter.*;
+import com.wangjin.salon.service.mapper.SalonOrderMapper;
+import com.wangjin.salon.service.model.entity.SalonOrder;
 import com.wangjin.salon.service.model.form.*;
 import com.wangjin.salon.service.model.query.*;
 import com.wangjin.salon.service.model.vo.*;
 import com.wangjin.salon.service.service.*;
 import com.wangjin.salon.service.service.impl.*;
+import com.wangjin.salon.system.model.entity.SysTenant;
+import com.wangjin.salon.system.service.SysTenantService;
 import jakarta.validation.Validation;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.*;
@@ -26,13 +33,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.*;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.nio.file.*;
 import java.sql.*;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
+import javax.sql.DataSource;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
@@ -114,7 +123,7 @@ public class OrderPricingIntegrationTest {
         var original = orders.getDetail(id);
         var destination = form(10L, line(1,30,"100",1)); destination.setStoreId(3L);
         orders.updatePending(id, destination);
-        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.pay(id,payment("90",0)));
+        assertThrows(BizException.class, () -> orders.pay(id,payment("90",0)));
         destination.getItems().get(0).setStaffId(6L);
         orders.updatePending(id, destination); orders.pay(id,payment("90",0));
         var settled = orders.getDetail(id);
@@ -137,7 +146,7 @@ public class OrderPricingIntegrationTest {
         assertThrows(IllegalArgumentException.class, () -> orders.updatePending(id,destination));
         login(1);
         jdbc.update("INSERT INTO salon_pay_record(id,tenant_id,biz_type,biz_id,channel,settle_type,out_trade_no,amount,status) VALUES(100,1,2,?,'wxpay','direct','TRANSFER-SCAN',90,'pending')",id);
-        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.updatePending(id,destination));
+        assertThrows(BizException.class, () -> orders.updatePending(id,destination));
         assertEquals(Long.valueOf(1),orders.getDetail(id).getStoreId());
         jdbc.update("UPDATE salon_pay_record SET status='failed' WHERE id=100");
         orders.pay(id,payment("90",0));
@@ -181,9 +190,9 @@ public class OrderPricingIntegrationTest {
         jdbc.update("UPDATE salon_order SET create_time=CURRENT_TIMESTAMP-INTERVAL '3 hours 1 second' WHERE id IN (?,?)", guest, member);
         assertTrue(pendingIds(1, null).isEmpty());
         assertEquals(List.of(member), pendingIds(1, 10L));
-        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.updatePending(guest, form(10L, line(1,30,"60",1))));
-        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.pay(guest, payment("60",0)));
-        assertThrows(com.wangjin.common.exception.BizException.class, () -> orders.prepayScan(guest, payment("60",0)));
+        assertThrows(BizException.class, () -> orders.updatePending(guest, form(10L, line(1,30,"60",1))));
+        assertThrows(BizException.class, () -> orders.pay(guest, payment("60",0)));
+        assertThrows(BizException.class, () -> orders.prepayScan(guest, payment("60",0)));
         assertEquals(Integer.valueOf(0), jdbc.queryForObject("SELECT status FROM salon_order WHERE id=?", Integer.class, guest));
         assertEquals(Long.valueOf(10), jdbc.queryForObject("SELECT member_id FROM salon_order WHERE id=?", Long.class, member));
     }
@@ -217,12 +226,12 @@ public class OrderPricingIntegrationTest {
         long fresh = orders.savePending(form(null, line(1,30,"60",1)));
         jdbc.update("INSERT INTO salon_pay_record(id,tenant_id,biz_type,biz_id,channel,settle_type,out_trade_no,amount,status) VALUES(100,1,2,?,'wxpay','direct','WAITING',60,'pending'),(101,1,2,?,'wxpay','direct','PAID-RECORD',60,'paid'),(102,1,2,?,'wxpay','direct','FAILED',60,'failed')", waiting, paidRecord, failed);
         jdbc.update("INSERT INTO salon_order(id,tenant_id,store_id,order_no,status,create_time) VALUES(900,2,2,'OTHER-TENANT-EXPIRED',0,CURRENT_TIMESTAMP-INTERVAL '4 hours')");
-        var tenantService = mock(com.wangjin.salon.system.service.SysTenantService.class);
-        var chain = mock(com.baomidou.mybatisplus.extension.conditions.query.LambdaQueryChainWrapper.class, RETURNS_SELF);
+        var tenantService = mock(SysTenantService.class);
+        var chain = mock(LambdaQueryChainWrapper.class, RETURNS_SELF);
         when(chain.eq(any(), any())).thenReturn(chain);
-        var tenant = new com.wangjin.salon.system.model.entity.SysTenant(); tenant.setId(1L);
+        var tenant = new SysTenant(); tenant.setId(1L);
         when(tenantService.lambdaQuery()).thenReturn(chain); when(chain.list()).thenReturn(List.of(tenant));
-        var expiry = new OrderPendingExpireServiceImpl(context.getBean(com.wangjin.salon.service.mapper.SalonOrderMapper.class), tenantService, context.getBean(PlatformTransactionManager.class));
+        var expiry = new OrderPendingExpireServiceImpl(context.getBean(SalonOrderMapper.class), tenantService, context.getBean(PlatformTransactionManager.class));
         assertEquals(2, expiry.expireDueOrders()); assertEquals(0, expiry.expireDueOrders());
         for (long id : List.of(expired, failed)) {
             var row = jdbc.queryForMap("SELECT status,deleted,remark FROM salon_order WHERE id=?", id);
@@ -242,12 +251,12 @@ public class OrderPricingIntegrationTest {
     }
 
     @Test public void expirationBoundaryIsExactAndPendingPoolIsPaginated() {
-        var cutoff = java.time.LocalDateTime.now().minusHours(3).withNano(0);
+        var cutoff = LocalDateTime.now().minusHours(3).withNano(0);
         jdbc.update("INSERT INTO salon_order(id,tenant_id,store_id,order_no,status,create_time) VALUES(100,1,1,'AT-BOUNDARY',0,?),(101,1,1,'AFTER-BOUNDARY',0,?)", cutoff, cutoff.plusSeconds(1));
         var query = new OrderPageQuery(); query.setStatus(0); query.setGuestOnly(true);
         query.setGuestPendingSince(cutoff); query.setAllStoreScope(true);
-        var mapper = context.getBean(com.wangjin.salon.service.mapper.SalonOrderMapper.class);
-        assertEquals(List.of(101L), mapper.getOrderPage(new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(1,10), query).getRecords().stream().map(OrderPageVO::getId).toList());
+        var mapper = context.getBean(SalonOrderMapper.class);
+        assertEquals(List.of(101L), mapper.getOrderPage(new Page<>(1,10), query).getRecords().stream().map(OrderPageVO::getId).toList());
         jdbc.update("UPDATE salon_order SET status=4 WHERE id IN (100,101)");
         jdbc.update("INSERT INTO salon_order(id,tenant_id,store_id,order_no,status,create_time) SELECT n,1,1,'PAGED-'||n,0,CURRENT_TIMESTAMP FROM generate_series(200,224) n");
         var pending = new OrderPendingPageQuery(); pending.setStoreId(1L); pending.setPageSize(10);
@@ -262,9 +271,9 @@ public class OrderPricingIntegrationTest {
     @Test public void expirationSkipsRowsLockedByCheckoutAndChecksPaymentAfterLockRelease() throws Exception {
         long id = orders.savePending(form(null, line(1,30,"60",1)));
         jdbc.update("UPDATE salon_order SET create_time=CURRENT_TIMESTAMP-INTERVAL '4 hours' WHERE id=?", id);
-        var mapper = context.getBean(com.wangjin.salon.service.mapper.SalonOrderMapper.class);
-        var transactions = new org.springframework.transaction.support.TransactionTemplate(context.getBean(PlatformTransactionManager.class));
-        var cutoff = java.time.LocalDateTime.now().minusHours(3);
+        var mapper = context.getBean(SalonOrderMapper.class);
+        var transactions = new TransactionTemplate(context.getBean(PlatformTransactionManager.class));
+        var cutoff = LocalDateTime.now().minusHours(3);
         try (Connection checkout = DriverManager.getConnection(url, System.getenv("SALON_TEST_DB_USER"), System.getenv("SALON_TEST_DB_PASSWORD"))) {
             checkout.setAutoCommit(false);
             try (var statement = checkout.prepareStatement("SELECT id FROM salon_order WHERE id=? FOR UPDATE")) {
@@ -280,7 +289,7 @@ public class OrderPricingIntegrationTest {
             checkout.commit();
         }
         transactions.execute(status -> {
-            assertEquals(List.of(id), mapper.lockExpiredGuestPending(cutoff,0L).stream().map(com.wangjin.salon.service.model.entity.SalonOrder::getId).toList());
+            assertEquals(List.of(id), mapper.lockExpiredGuestPending(cutoff,0L).stream().map(SalonOrder::getId).toList());
             assertEquals(0, mapper.expireGuestPending(List.of(id),cutoff));
             return null;
         });

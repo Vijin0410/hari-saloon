@@ -1,11 +1,12 @@
 package com.wangjin.salon.service.model.form;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import lombok.Data;
 import jakarta.validation.constraints.*;
+import lombok.Data;
+import lombok.ToString;
 
 @Data
-@lombok.ToString(onlyExplicitlyIncluded = true)
+@ToString(onlyExplicitlyIncluded = true)
 @Schema(description = "团购验券准备")
 public class DouyinPrepareForm {
     @Schema(description = "门店ID")

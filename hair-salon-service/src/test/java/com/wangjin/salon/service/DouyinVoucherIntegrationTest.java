@@ -1,21 +1,29 @@
 package com.wangjin.salon.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wangjin.common.security.context.UserContext;
+import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper;
 import com.wangjin.salon.service.model.form.*;
-import com.wangjin.salon.service.service.CommissionService;
-import com.wangjin.salon.service.service.FinanceService;
+import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
 import com.wangjin.salon.service.model.query.FinanceQuery;
 import com.wangjin.salon.service.model.query.MyWorkQuery;
-import java.math.BigDecimal;
-import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
+import com.wangjin.salon.service.service.CommissionService;
 import com.wangjin.salon.service.service.DouyinVoucherService;
+import com.wangjin.salon.service.service.FinanceService;
+import com.wangjin.salon.service.service.OrderRefundService;
 import com.wangjin.salon.service.simulation.SimulationSupport;
 import org.junit.*;
 import org.springframework.jdbc.core.JdbcTemplate;
-import javax.sql.DataSource;
+
+import java.math.BigDecimal;
 import java.nio.file.*;
 import java.sql.*;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import javax.sql.DataSource;
+
 import static org.junit.Assert.*;
 
 public class DouyinVoucherIntegrationTest {
@@ -55,7 +63,7 @@ public class DouyinVoucherIntegrationTest {
                     var line = new DouyinLineForm();
                     line.setServiceId(3L); line.setAmount(new BigDecimal("50.00"));
                     var plan = new DouyinPlanForm();
-                    plan.setItems(java.util.List.of(line));
+                    plan.setItems(List.of(line));
                     db.update("INSERT INTO salon_service(id,tenant_id,name,standard_price) VALUES(3,1,'洗剪吹',80)");
                     SimulationSupport.login(2,5,"TENANT_ADMIN");
                     assertThrows(RuntimeException.class, () -> service.verify(id,verify));
@@ -76,7 +84,7 @@ public class DouyinVoucherIntegrationTest {
                     rule.setName("服务"); rule.setStoreId(1L); rule.setSourceType("SERVICE");
                     rule.setMode("PERCENT"); rule.setBasis("LABOR"); rule.setRate(new BigDecimal("0.2"));
                     rule.setAssistantShare(new BigDecimal("0.25")); rule.setRefundClawback(1);
-                    rule.setStartDate(java.time.LocalDate.now().minusDays(1));
+                    rule.setStartDate(LocalDate.now().minusDays(1));
                     commission.publishRule(commission.createRule(rule));
                     db.update("ALTER TABLE salon_order ADD CONSTRAINT test_block CHECK (status!=1)");
                     assertThrows(RuntimeException.class, () -> service.verify(id,verify));
@@ -84,7 +92,7 @@ public class DouyinVoucherIntegrationTest {
                     db.update("ALTER TABLE salon_order DROP CONSTRAINT test_block");
                     var verified = service.check(id);
                     assertThrows(RuntimeException.class, () -> service.check(id));
-                    assertThrows(RuntimeException.class, () -> context.getBean(com.wangjin.salon.service.service.OrderRefundService.class)
+                    assertThrows(RuntimeException.class, () -> context.getBean(OrderRefundService.class)
                             .preview(verified.getOrderId(),BigDecimal.ONE));
                     assertEquals("VERIFIED", verified.getStatus());
                     assertEquals(verified.getVerifyId(),service.verify(id,verify).getVerifyId());
@@ -152,8 +160,8 @@ public class DouyinVoucherIntegrationTest {
                     assertEquals(1,db.queryForObject("SELECT count(*) FROM salon_dy_ledger",Integer.class).intValue());
                     db.update("INSERT INTO salon_dy_ledger VALUES(1,1,?,'orphan','missing','absent',1,'DEMO',now())",period.getStartDate());
                     assertEquals(2,service.sync(sync).getRecords().size());
-                    var ledgerMapper=context.getBean(com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.class);
-                    var scope=new com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Scope(1L,1L,period.getStartDate());
+                    var ledgerMapper=context.getBean(SalonDouyinVoucherMapper.class);
+                    var scope=new SalonDouyinVoucherMapper.Scope(1L,1L,period.getStartDate());
                     var snapshot=ledgerMapper.cursor(scope);
                     assertEquals(1,ledgerMapper.progress(scope,"next",snapshot.updatedAt()));
                     assertEquals(0,ledgerMapper.progress(scope,"old",snapshot.updatedAt()));
@@ -171,7 +179,7 @@ public class DouyinVoucherIntegrationTest {
                     var bound=service.credit(credit.getId(),creditPlan);
                     verify.setPlanId(bound.getPlanId()); verify.setAssistantId(null); verify.setMemberId(10L);
                     assertThrows(RuntimeException.class,()->service.verify(credit.getId(),verify));
-                    com.wangjin.common.security.context.UserContext.get().setPermissions(java.util.Set.of("biz:recharge:add"));
+                    UserContext.get().setPermissions(Set.of("biz:recharge:add"));
                     assertThrows(RuntimeException.class,()->service.verify(credit.getId(),verify));
                     db.update("INSERT INTO salon_member(id,name,store_id,tenant_id,status,points,total_recharge_amount) VALUES(10,'储值会员',1,1,1,0,0)");
                     assertThrows(RuntimeException.class,()->service.verify(credit.getId(),verify));
@@ -190,7 +198,7 @@ public class DouyinVoucherIntegrationTest {
                 }
             } finally {
                 System.clearProperty("SALON_DOUYIN_POI_1_1");
-                com.wangjin.common.security.context.UserContext.clear();
+                UserContext.clear();
                 sql.execute("DROP SCHEMA " + schema + " CASCADE");
             }
         }

@@ -1,6 +1,7 @@
 package com.wangjin.salon.service.service.impl;
 
 import cn.hutool.core.lang.Assert;
+import cn.hutool.core.util.IdUtil;
 import cn.hutool.json.JSONUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
@@ -22,17 +23,17 @@ import com.wangjin.salon.service.model.query.RechargeOrderPageQuery;
 import com.wangjin.salon.service.model.vo.RechargeOrderDetailVO;
 import com.wangjin.salon.service.model.vo.RechargeOrderPageVO;
 import com.wangjin.salon.service.model.vo.RechargePayStatusVO;
-import com.wangjin.salon.service.model.vo.RechargePreviewVO;
 import com.wangjin.salon.service.model.vo.RechargePrepayVO;
+import com.wangjin.salon.service.model.vo.RechargePreviewVO;
 import com.wangjin.salon.service.pay.AlipayChannelService;
 import com.wangjin.salon.service.pay.PayChannel;
 import com.wangjin.salon.service.pay.PayPrepayCommand;
 import com.wangjin.salon.service.pay.WxpayChannelService;
+import com.wangjin.salon.service.service.CommissionService;
 import com.wangjin.salon.service.service.MemberAssetService;
 import com.wangjin.salon.service.service.MemberBalanceBatchService;
-import com.wangjin.salon.service.service.CommissionService;
-import com.wangjin.salon.service.service.OrderStaffService;
 import com.wangjin.salon.service.service.MemberLevelService;
+import com.wangjin.salon.service.service.OrderStaffService;
 import com.wangjin.salon.service.service.RechargeActivityService;
 import com.wangjin.salon.service.service.RechargeOrderService;
 import com.wangjin.salon.service.service.SalonStorePermissionService;
@@ -42,13 +43,13 @@ import com.wangjin.salon.system.service.SysTenantService;
 import com.wangjin.salon.system.util.TenantContextRunner;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
-import java.time.YearMonth;
 import java.util.List;
 import java.util.Set;
 
@@ -102,7 +103,7 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
         RechargeOrderDetailVO vo = new RechargeOrderDetailVO();
         RechargeOrderPageVO base = rechargeOrderMapper.getRechargeById(order.getId());
         if (base != null) {
-            org.springframework.beans.BeanUtils.copyProperties(base, vo);
+            BeanUtils.copyProperties(base, vo);
         }
         vo.setUnfrozenTime(order.getUnfrozenTime());
         vo.setPayTime(order.getPayTime());
@@ -336,7 +337,7 @@ public class RechargeOrderServiceImpl implements RechargeOrderService {
 
     /** 充值单号沿用退款单的雪花编号，避免同秒随机尾号冲突。 */
     private String generateNo() {
-        return "RC" + cn.hutool.core.util.IdUtil.getSnowflakeNextIdStr();
+        return "RC" + IdUtil.getSnowflakeNextIdStr();
     }
 
     private void assertSalesStaff(Long storeId, Long staffId) {

@@ -1,21 +1,20 @@
 package com.wangjin.salon.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wangjin.common.security.context.UserContext;
 import com.wangjin.salon.service.model.form.*;
-import com.wangjin.salon.service.service.CommissionService;
-import com.wangjin.salon.service.service.FinanceService;
-import com.wangjin.salon.service.model.query.FinanceQuery;
-import com.wangjin.salon.service.model.query.MyWorkQuery;
-import java.math.BigDecimal;
 import com.wangjin.salon.service.model.query.AgendaQuery;
 import com.wangjin.salon.service.service.AgendaService;
 import com.wangjin.salon.service.simulation.SimulationSupport;
 import org.junit.*;
 import org.springframework.jdbc.core.JdbcTemplate;
-import javax.sql.DataSource;
+
 import java.nio.file.*;
 import java.sql.*;
+import java.time.LocalDate;
+import java.util.Set;
 import java.util.UUID;
+import javax.sql.DataSource;
+
 import static org.junit.Assert.*;
 
 public class AgendaIntegrationTest {
@@ -38,7 +37,7 @@ public class AgendaIntegrationTest {
                     db.update("INSERT INTO sys_user(id,tenant_id,username,password) VALUES(5,1,'main','test')");
                     db.update("INSERT INTO salon_store_user(id,tenant_id,store_id,user_id) VALUES(1,1,1,5)");
                     db.update("INSERT INTO salon_service(id,tenant_id,name,standard_price,duration) VALUES(3,1,'剪发',80,45)");
-                    var day=java.time.LocalDate.now().plusDays(1);
+                    var day=LocalDate.now().plusDays(1);
                     var shift=new ShiftForm();
                     shift.setStoreId(1L); shift.setStaffId(5L); shift.setWorkDay(day);
                     shift.setStartAt("09:00"); shift.setEndAt("11:00");
@@ -62,7 +61,7 @@ public class AgendaIntegrationTest {
                     assertThrows(RuntimeException.class,()->service.change(1L,id,change,"CANCEL"));
                     change.setVersion(2); service.change(1L,id,change,"CANCEL");
                     assertEquals(2,db.queryForObject("SELECT count(*) FROM salon_agenda_notice",Integer.class).intValue());
-                    com.wangjin.common.security.context.UserContext.get().setPermissions(java.util.Set.of("biz:agenda:book"));
+                    UserContext.get().setPermissions(Set.of("biz:agenda:book"));
                     assertEquals(1,service.day(q).getNotices().size());
                     assertThrows(RuntimeException.class,()->service.contacted(1L,db.queryForObject("SELECT min(id) FROM salon_agenda_notice",Long.class)));
                     service.contacted(1L,service.day(q).getNotices().get(0).getId());
@@ -72,7 +71,7 @@ public class AgendaIntegrationTest {
                 }
             } finally {
 
-                com.wangjin.common.security.context.UserContext.clear();
+                UserContext.clear();
                 sql.execute("DROP SCHEMA " + schema + " CASCADE");
             }
         }

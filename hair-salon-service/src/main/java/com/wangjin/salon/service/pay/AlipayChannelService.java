@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
 import com.alipay.api.AlipayApiException;
 import com.alipay.api.AlipayClient;
+import com.alipay.api.AlipayResponse;
 import com.alipay.api.request.AlipayTradePrecreateRequest;
 import com.alipay.api.request.AlipayTradeQueryRequest;
 import com.alipay.api.request.AlipayTradeRefundRequest;
@@ -168,7 +169,7 @@ public class AlipayChannelService implements PayChannel {
     }
 
     /** 错误信息拼装（subMsg 优先，附 subCode 便于排查） */
-    private String subMessage(com.alipay.api.AlipayResponse response) {
+    private String subMessage(AlipayResponse response) {
         String msg = StrUtil.isNotBlank(response.getSubMsg()) ? response.getSubMsg() : response.getMsg();
         return StrUtil.isNotBlank(response.getSubCode()) ? msg + "（" + response.getSubCode() + "）" : msg;
     }

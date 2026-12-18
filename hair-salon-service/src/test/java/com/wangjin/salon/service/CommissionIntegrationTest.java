@@ -11,6 +11,7 @@ import com.wangjin.salon.service.converter.CommissionConverterImpl;
 import com.wangjin.salon.service.model.entity.SalonRechargeOrder;
 import com.wangjin.salon.service.model.form.*;
 import com.wangjin.salon.service.model.query.CommissionQuery;
+import com.wangjin.salon.service.model.query.MyWorkQuery;
 import com.wangjin.salon.service.model.vo.CommissionReportVO;
 import com.wangjin.salon.service.service.*;
 import com.wangjin.salon.service.service.impl.CommissionServiceImpl;
@@ -22,12 +23,14 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.*;
 import org.springframework.transaction.PlatformTransactionManager;
-import javax.sql.DataSource;
+
 import java.math.BigDecimal;
 import java.nio.file.*;
 import java.sql.*;
 import java.time.*;
 import java.util.*;
+import javax.sql.DataSource;
+
 import static org.junit.Assert.*;
 
 /** 真实PG隔离schema：规则/计提/主助/充值/退款/月结/权限，业务结果均通过真实Service执行。 */
@@ -103,7 +106,7 @@ public class CommissionIntegrationTest {
         jdbc.update("UPDATE salon_order_item SET staff_id=6 WHERE order_id=103");
         jdbc.update("UPDATE salon_order SET store_id=2 WHERE id=104");
         for (long id=100; id<=104; id++) service.accrueOrder(id);
-        var q = new com.wangjin.salon.service.model.query.MyWorkQuery();
+        var q = new MyWorkQuery();
         q.setStartDate(DATE); q.setEndDate(DATE); q.setPageSize(1);
         login(1, "STORE_STAFF");
         var result = service.myWork(q);
@@ -139,7 +142,7 @@ public class CommissionIntegrationTest {
         service.accrueOrder(100L);
         refund(300,100,"30");
         jdbc.update("UPDATE salon_commission_record SET business_date=? WHERE direction='REFUND'", DATE.plusDays(2));
-        var q = new com.wangjin.salon.service.model.query.MyWorkQuery();
+        var q = new MyWorkQuery();
         q.setStartDate(DATE); q.setEndDate(DATE.plusDays(2)); q.setPageSize(1);
         login(1, "STORE_STAFF");
         var result = service.myWork(q);

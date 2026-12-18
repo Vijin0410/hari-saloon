@@ -1,8 +1,10 @@
 package com.wangjin.salon.service.model.form;
 
-import lombok.Data;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
+import lombok.Data;
+
+import java.math.BigDecimal;
 
 @Data
 @Schema(description = "团购服务分项")
@@ -12,5 +14,5 @@ public class DouyinLineForm {
     private Long serviceId;
     @Schema(description = "单次预计费前应收")
     @NotNull @DecimalMin("0.01") @Digits(integer = 8, fraction = 2)
-    private java.math.BigDecimal amount;
+    private BigDecimal amount;
 }

@@ -1,8 +1,10 @@
 package com.wangjin.salon.service.model.query;
 
-import lombok.Data;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
+import lombok.Data;
+
+import java.time.LocalDate;
 
 @Data
 @Schema(description = "门店日程查询")
@@ -12,7 +14,7 @@ public class AgendaQuery {
     private Long storeId;
     @Schema(description = "营业日")
     @NotNull
-    private java.time.LocalDate workDay;
+    private LocalDate workDay;
     @Schema(description = "可约服务项目ID")
     @Positive
     private Long serviceId;

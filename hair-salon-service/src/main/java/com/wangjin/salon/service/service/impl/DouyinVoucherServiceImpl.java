@@ -1,37 +1,41 @@
 package com.wangjin.salon.service.service.impl;
 
+import cn.hutool.core.util.IdUtil;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wangjin.common.exception.BizException;
 import com.wangjin.common.security.util.SecurityUtils;
 import com.wangjin.salon.service.converter.DouyinVoucherConverter;
 import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper;
+import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Bill;
+import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Scope;
 import com.wangjin.salon.service.mapper.SalonStoreMapper;
 import com.wangjin.salon.service.model.entity.SalonDouyinVoucher;
+import com.wangjin.salon.service.model.form.DouyinCreditForm;
+import com.wangjin.salon.service.model.form.DouyinPlanForm;
 import com.wangjin.salon.service.model.form.DouyinPrepareForm;
 import com.wangjin.salon.service.model.form.DouyinSettlementForm;
-import com.wangjin.salon.service.model.form.DouyinPlanForm;
-import com.wangjin.salon.service.model.form.DouyinCreditForm;
+import com.wangjin.salon.service.model.form.DouyinSyncForm;
 import com.wangjin.salon.service.model.form.DouyinVerifyForm;
-import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
+import com.wangjin.salon.service.model.vo.DouyinLineVO;
+import com.wangjin.salon.service.model.vo.DouyinSyncVO;
 import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
 import com.wangjin.salon.service.service.DouyinVoucherService;
+import com.wangjin.salon.service.service.MemberBalanceBatchService;
 import com.wangjin.salon.service.service.SalonStorePermissionService;
 import com.wangjin.salon.service.util.Sm4Cipher;
+import com.wangjin.salon.system.util.TenantContextRunner;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.env.Environment;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import com.wangjin.salon.service.model.vo.DouyinSyncVO;
-import com.wangjin.salon.service.model.form.DouyinSyncForm;
-import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Scope;
-import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Bill;
-import com.wangjin.salon.system.util.TenantContextRunner;
 import java.time.ZoneId;
 import java.util.*;
 
@@ -40,14 +44,14 @@ import java.util.*;
 public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     private final SalonDouyinVoucherMapper mapper;
     private final DouyinOrderService orders;
-    private final com.wangjin.salon.service.service.MemberBalanceBatchService batches;
+    private final MemberBalanceBatchService batches;
     private final SalonStoreMapper stores;
     private final SalonStorePermissionService permission;
     private final DouyinVoucherClient client;
     private final DouyinVoucherConverter converter;
     private final Sm4Cipher cipher;
     private final TransactionTemplate transactions;
-    private final org.springframework.core.env.Environment env;
+    private final Environment env;
 
     private static LocalDateTime now() {
         return LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
@@ -269,7 +273,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
         row.setSettledAt(now());
         row.setSettlementVersion(row.getSettlementVersion()+1);
         if (row.getMemberId()!=null) batches.confirmNetValue(row.getOrderId(),row.getSettledNet());
-        if (correcting) mapper.revision(row,form.getReason().trim(),cn.hutool.core.util.IdUtil.getSnowflakeNextId());
+        if (correcting) mapper.revision(row,form.getReason().trim(),IdUtil.getSnowflakeNextId());
         try {
             mapper.updateById(row);
         } catch (DuplicateKeyException e) {
@@ -332,7 +336,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
                 if (id.isBlank() || cert.isBlank() || order.isBlank()) throw new BizException("账单缺少唯一标识");
                 var cents=b.path("amount").path("pay");
                 bills.add(new Bill(id,cert,order,cents.isIntegralNumber()&&cents.canConvertToLong()
-                        ?java.math.BigDecimal.valueOf(cents.asLong(),2):null,b.path("status").asText()));
+                        ?BigDecimal.valueOf(cents.asLong(),2):null,b.path("status").asText()));
             }
             if (data.path("has_more").asBoolean()) {
                 next=data.path("cursor").asText("");

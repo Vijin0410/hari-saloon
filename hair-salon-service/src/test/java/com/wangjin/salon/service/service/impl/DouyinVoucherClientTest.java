@@ -1,7 +1,10 @@
 package com.wangjin.salon.service.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wangjin.salon.service.model.form.DouyinPrepareForm;
+import jakarta.validation.constraints.Pattern;
 import org.junit.Test;
+
 import static org.junit.Assert.*;
 
 public class DouyinVoucherClientTest {
@@ -23,8 +26,8 @@ public class DouyinVoucherClientTest {
         assertEquals("AA+B+/=", DouyinVoucherClient.scanObject("https://example.org/?a=1&object_id=AA+B%2B%2F%3D&b=2"));
         for (String url : new String[]{"", "?object_id=", "?object_id=a&object_id=b", "?object_id=%zz"})
             assertThrows(RuntimeException.class, () -> DouyinVoucherClient.scanObject(url));
-        var pattern = com.wangjin.salon.service.model.form.DouyinPrepareForm.class.getDeclaredField("code")
-                .getAnnotation(jakarta.validation.constraints.Pattern.class).regexp();
+        var pattern = DouyinPrepareForm.class.getDeclaredField("code")
+                .getAnnotation(Pattern.class).regexp();
         assertTrue("000012".matches(pattern));
         assertTrue("https://v.douyin.com/a_2-b/".matches(pattern));
         assertFalse("https://v.douyin.com.example.org/abc".matches(pattern));

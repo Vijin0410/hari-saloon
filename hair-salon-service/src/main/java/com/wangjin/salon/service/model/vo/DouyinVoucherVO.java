@@ -2,7 +2,11 @@ package com.wangjin.salon.service.model.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Schema(description = "抖音团购券核销记录")
@@ -52,7 +56,7 @@ public class DouyinVoucherVO {
     @Schema(description = "抖音订单标识")
     private String platformOrder;
     @Schema(description = "平台返回用户实付（元）")
-    private java.math.BigDecimal buyerPaid;
+    private BigDecimal buyerPaid;
     @Schema(description = "核销套餐版本")
     private Long planId;
     @Schema(description = "核销主服务人员ID")
@@ -64,27 +68,27 @@ public class DouyinVoucherVO {
     @Schema(description = "关联消费或充值订单号")
     private String orderNo;
     @Schema(description = "套餐预计费前应收（元）")
-    private java.math.BigDecimal expectedAmount;
+    private BigDecimal expectedAmount;
     @Schema(description = "本店套餐明细")
-    private java.util.List<DouyinLineVO> items;
+    private List<DouyinLineVO> items;
     @Schema(description = "账单明细唯一编号")
     private String statementRef;
     @Schema(description = "账单费前分账金额（元）")
-    private java.math.BigDecimal settledGross;
+    private BigDecimal settledGross;
     @Schema(description = "账单手续费（元）")
-    private java.math.BigDecimal settledFee;
+    private BigDecimal settledFee;
     @Schema(description = "实际到账金额（元）")
-    private java.math.BigDecimal settledNet;
+    private BigDecimal settledNet;
     @Schema(description = "银行到账日期")
-    private java.time.LocalDate receivedDate;
+    private LocalDate receivedDate;
     @Schema(description = "核对人ID")
     private Long settledBy;
     @Schema(description = "核对时间")
-    private java.time.LocalDateTime settledAt;
+    private LocalDateTime settledAt;
     @Schema(description = "对账版本")
     private Integer settlementVersion;
     @Schema(description = "储值券充值会员ID")
     private Long memberId;
     @Schema(description = "储值券赠送额（元）")
-    private java.math.BigDecimal giftAmount;
+    private BigDecimal giftAmount;
 }

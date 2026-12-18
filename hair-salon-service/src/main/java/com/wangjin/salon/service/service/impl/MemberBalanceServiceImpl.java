@@ -12,7 +12,7 @@ import com.wangjin.salon.service.model.form.MemberBalanceAdjustForm;
 import com.wangjin.salon.service.model.query.MemberBalanceLogPageQuery;
 import com.wangjin.salon.service.model.vo.MemberBalanceLogVO;
 import com.wangjin.salon.service.model.vo.MemberBalanceVO;
-import com.wangjin.salon.service.service.MemberAssetService;
+import com.wangjin.salon.service.service.MemberBalanceBatchService;
 import com.wangjin.salon.service.service.MemberBalanceService;
 import com.wangjin.salon.service.service.SalonStorePermissionService;
 import lombok.RequiredArgsConstructor;
@@ -28,7 +28,7 @@ public class MemberBalanceServiceImpl implements MemberBalanceService {
     private final SalonMemberMapper memberMapper;
     private final SalonMemberBalanceMapper balanceMapper;
     private final SalonMemberBalanceLogMapper balanceLogMapper;
-    private final com.wangjin.salon.service.service.MemberBalanceBatchService memberBalanceBatchService;
+    private final MemberBalanceBatchService memberBalanceBatchService;
     private final SalonStorePermissionService storePermissionService;
 
     @Override

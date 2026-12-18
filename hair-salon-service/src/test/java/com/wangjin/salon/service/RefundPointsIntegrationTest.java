@@ -3,6 +3,8 @@ package com.wangjin.salon.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.wangjin.common.mybatis.config.MybatisPlusConfig;
 import com.wangjin.common.security.context.LoginUser;
@@ -25,19 +27,21 @@ import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.*;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
-import javax.sql.DataSource;
+import java.io.Serializable;
 import java.math.BigDecimal;
 import java.nio.file.*;
 import java.sql.*;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
+import javax.sql.DataSource;
+
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -64,7 +68,7 @@ public class RefundPointsIntegrationTest {
             return new DriverManagerDataSource(url, System.getenv("SALON_TEST_DB_USER"), System.getenv("SALON_TEST_DB_PASSWORD"));
         }
         @Bean SqlSessionFactory sqlSessionFactory(DataSource ds, GlobalConfig global,
-                com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor interceptor) throws Exception {
+                MybatisPlusInterceptor interceptor) throws Exception {
             MybatisSqlSessionFactoryBean bean = new MybatisSqlSessionFactoryBean();
             bean.setDataSource(ds); bean.setGlobalConfig(global); bean.setPlugins(interceptor);
             MybatisConfiguration cfg = new MybatisConfiguration(); cfg.setMapUnderscoreToCamelCase(true);
@@ -74,8 +78,8 @@ public class RefundPointsIntegrationTest {
         }
         @Bean PlatformTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }
         @Bean SalonStorePermissionService storePermission() { return mock(SalonStorePermissionService.class); }
-        @Bean com.wangjin.salon.service.service.OrderStaffService orderStaffService() {
-            return mock(com.wangjin.salon.service.service.OrderStaffService.class);
+        @Bean OrderStaffService orderStaffService() {
+            return mock(OrderStaffService.class);
         }
         @Bean MemberLevelService levelService() { return mock(MemberLevelService.class); }
         @Bean CommissionService commissionService() { return mock(CommissionService.class); }
@@ -92,7 +96,7 @@ public class RefundPointsIntegrationTest {
         }
         @Bean SysTenantService tenantService(SysTenantMapper mapper) {
             SysTenantService service = mock(SysTenantService.class);
-            when(service.getById(any(java.io.Serializable.class))).thenAnswer(i -> mapper.selectById((java.io.Serializable)i.getArgument(0)));
+            when(service.getById(any(Serializable.class))).thenAnswer(i -> mapper.selectById((Serializable)i.getArgument(0)));
             when(service.getOne(any(Wrapper.class))).thenAnswer(i -> mapper.selectOne(i.getArgument(0)));
             when(service.update(any(Wrapper.class))).thenAnswer(i -> mapper.update(null, i.getArgument(0)) > 0);
             return service;
@@ -257,8 +261,8 @@ public class RefundPointsIntegrationTest {
         long id=order("10",0,0); jdbc.update("UPDATE salon_order SET status=0 WHERE id=?",id); jdbc.update("DELETE FROM salon_order_payment WHERE order_id=?",id);
         OrderPayForm p=cashPay("10"); p.getPayments().get(0).setPayMethod(2); orders.prepayScan(id,p);
         jdbc.update("UPDATE sys_tenant SET points_enabled=0 WHERE id=1"); jdbc.update("UPDATE salon_order SET points_enabled_snapshot=0,point_rate_snapshot=99 WHERE id=?",id);
-        SalonPayRecord record=context.getBean(SalonPayRecordMapper.class).selectOne(com.baomidou.mybatisplus.core.toolkit.Wrappers.<SalonPayRecord>lambdaQuery().eq(SalonPayRecord::getBizId,id));
-        context.getBean(OrderPayConfirmExecutor.class).confirm(record,new PayConfirmParams("TX",java.time.LocalDateTime.now(),1000,1000,"notify","{}"));
+        SalonPayRecord record=context.getBean(SalonPayRecordMapper.class).selectOne(Wrappers.<SalonPayRecord>lambdaQuery().eq(SalonPayRecord::getBizId,id));
+        context.getBean(OrderPayConfirmExecutor.class).confirm(record,new PayConfirmParams("TX",LocalDateTime.now(),1000,1000,"notify","{}"));
         assertEquals(10,points());
     }
 }

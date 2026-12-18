@@ -15,6 +15,7 @@ import com.wangjin.salon.service.model.vo.DailySettlementVO;
 import com.wangjin.salon.service.model.vo.FinanceReportVO;
 import com.wangjin.salon.service.model.vo.FinanceSummaryVO;
 import com.wangjin.salon.service.service.FinanceService;
+import com.wangjin.salon.service.service.SalonAccess;
 import com.wangjin.salon.service.service.impl.FinanceServiceImpl;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.AfterClass;
@@ -37,7 +38,6 @@ import org.springframework.security.config.annotation.method.configuration.Enabl
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 
-import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,6 +53,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import javax.sql.DataSource;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -78,7 +79,7 @@ public class FinanceIntegrationTest {
 
     @Configuration
     @EnableMethodSecurity
-    @Import({MybatisPlusConfig.class, FinanceServiceImpl.class, FinanceController.class})
+    @Import({MybatisPlusConfig.class, FinanceServiceImpl.class, FinanceController.class, SalonAccess.class})
     @MapperScan("com.wangjin.salon.service.mapper")
     static class Config {
 

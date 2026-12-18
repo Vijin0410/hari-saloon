@@ -1,21 +1,20 @@
 package com.wangjin.salon.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wangjin.common.security.context.UserContext;
 import com.wangjin.salon.service.model.form.*;
-import com.wangjin.salon.service.service.CommissionService;
-import com.wangjin.salon.service.service.FinanceService;
-import com.wangjin.salon.service.model.query.FinanceQuery;
-import com.wangjin.salon.service.model.query.MyWorkQuery;
-import java.math.BigDecimal;
 import com.wangjin.salon.service.model.query.MonthCostQuery;
 import com.wangjin.salon.service.service.MonthCostService;
 import com.wangjin.salon.service.simulation.SimulationSupport;
 import org.junit.*;
 import org.springframework.jdbc.core.JdbcTemplate;
-import javax.sql.DataSource;
+
+import java.math.BigDecimal;
 import java.nio.file.*;
 import java.sql.*;
+import java.time.YearMonth;
 import java.util.UUID;
+import javax.sql.DataSource;
+
 import static org.junit.Assert.*;
 
 public class MonthCostIntegrationTest {
@@ -40,7 +39,7 @@ public class MonthCostIntegrationTest {
                     db.update("INSERT INTO salon_service(id,tenant_id,name,standard_price,duration) VALUES(3,1,'剪发',80,45)");
                     var query=new MonthCostQuery();
                     query.setStoreId(1L);
-                    query.setPeriod(java.time.YearMonth.now().minusMonths(1).toString());
+                    query.setPeriod(YearMonth.now().minusMonths(1).toString());
                     var form=new MonthCostForm();
                     form.setStoreId(1L);form.setPeriod(query.getPeriod());form.setStaffId(5L);
                     form.setCategory("SALARY");form.setEvidence("P01");
@@ -64,7 +63,7 @@ public class MonthCostIntegrationTest {
                 }
             } finally {
 
-                com.wangjin.common.security.context.UserContext.clear();
+                UserContext.clear();
                 sql.execute("DROP SCHEMA " + schema + " CASCADE");
             }
         }

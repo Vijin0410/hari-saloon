@@ -37,6 +37,8 @@ import com.wangjin.salon.system.model.form.UserForm;
 import com.wangjin.salon.system.service.SysRoleService;
 import com.wangjin.salon.system.service.SysTenantService;
 import com.wangjin.salon.system.service.SysUserService;
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -44,29 +46,28 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
-import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.Environment;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
+import javax.sql.DataSource;
 
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -161,7 +162,7 @@ public final class SimulationSupport {
         @Bean AlipayParamVerifier alipayParamVerifier() { return mock(AlipayParamVerifier.class); }
         @Bean PayProperties payProperties() {
             PayProperties properties = new PayProperties();
-            properties.setSm4Key(java.util.UUID.randomUUID().toString().replace("-", ""));
+            properties.setSm4Key(UUID.randomUUID().toString().replace("-", ""));
             properties.setQueryEnabled(false);
             properties.setNotifyBaseUrl("https://simulation.invalid");
             return properties;
@@ -227,7 +228,7 @@ public final class SimulationSupport {
         TenantForm tenant = new TenantForm();
         tenant.setCode(code);
         tenant.setName(code.contains("control") ? "验收对照品牌" : code.startsWith("discount")
-                ? "会员优惠联动验收·" + java.time.YearMonth.from(businessStart) : "星禾美发·业务验收");
+                ? "会员优惠联动验收·" + YearMonth.from(businessStart) : "星禾美发·业务验收");
         tenant.setContact("验收管理员");
         tenant.setAdminUsername("accept_admin");
         tenant.setAdminNickname("验收租户管理员");

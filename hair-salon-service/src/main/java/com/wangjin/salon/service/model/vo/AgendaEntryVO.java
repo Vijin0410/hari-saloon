@@ -1,7 +1,9 @@
 package com.wangjin.salon.service.model.vo;
 
-import lombok.Data;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+
+import java.time.LocalDate;
 
 @Data
 @Schema(description = "门店日程")
@@ -13,7 +15,7 @@ public class AgendaEntryVO {
     @Schema(description = "员工姓名")
     private String staffName;
     @Schema(description = "营业日")
-    private java.time.LocalDate workDay;
+    private LocalDate workDay;
     @Schema(description = "开始时间")
     private String startAt;
     @Schema(description = "结束时间")

@@ -10,9 +10,13 @@ import jakarta.validation.Validation;
 import org.junit.*;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.math.BigDecimal;
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
+import javax.sql.DataSource;
+
 import static org.junit.Assert.*;
 
 /** 隔离PG验证JSON三态、真实更新SQL、资产保护和跨店拒绝。 */
@@ -33,7 +37,7 @@ public class MemberUpdateIntegrationTest {
         }
         context = SimulationSupport.createContext(base + (base.contains("?") ? "&" : "?") + "currentSchema=" + schema,
                 System.getenv("SALON_TEST_DB_USER"), System.getenv("SALON_TEST_DB_PASSWORD"));
-        jdbc = new JdbcTemplate(context.getBean(javax.sql.DataSource.class));
+        jdbc = new JdbcTemplate(context.getBean(DataSource.class));
         json = new ObjectMapper().findAndRegisterModules();
     }
     private static Connection connect() throws Exception {
@@ -61,7 +65,7 @@ public class MemberUpdateIntegrationTest {
         update("{\"phone\":null,\"birthday\":null,\"levelId\":null,\"source\":null,\"remark\":null}");
         row = members.getById(10L);
         assertNull(row.getPhone()); assertNull(row.getBirthday()); assertNull(row.getLevelId()); assertNull(row.getSource()); assertNull(row.getRemark());
-        assertEquals(0, new java.math.BigDecimal("88").compareTo(row.getBalance())); assertEquals(Integer.valueOf(120), row.getPoints());
+        assertEquals(0, new BigDecimal("88").compareTo(row.getBalance())); assertEquals(Integer.valueOf(120), row.getPoints());
         update("{\"phone\":\"13812345678\",\"remark\":\"新备注\"}");
         assertEquals("13812345678", members.getById(10L).getPhone()); assertEquals("新备注", members.getById(10L).getRemark());
     }

@@ -1,9 +1,13 @@
 package com.wangjin.salon.service.converter;
 
 import com.wangjin.salon.service.model.entity.SalonDouyinVoucher;
+import com.wangjin.salon.service.model.entity.SalonServiceItem;
+import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
+
+import java.math.BigDecimal;
 
 @Mapper(componentModel = "spring")
 public interface DouyinVoucherConverter {
@@ -12,9 +16,9 @@ public interface DouyinVoucherConverter {
     DouyinVoucherVO toVO(SalonDouyinVoucher row);
 
     @Mapping(target = "amount", source = "amount")
-    com.wangjin.salon.service.model.vo.DouyinLineVO priced(com.wangjin.salon.service.model.vo.DouyinLineVO line, java.math.BigDecimal amount);
+    DouyinLineVO priced(DouyinLineVO line, BigDecimal amount);
 
     @Mapping(target = "serviceId", source = "id")
     @Mapping(target = "amount", ignore = true)
-    com.wangjin.salon.service.model.vo.DouyinLineVO line(com.wangjin.salon.service.model.entity.SalonServiceItem item);
+    DouyinLineVO line(SalonServiceItem item);
 }

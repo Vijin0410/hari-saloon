@@ -11,12 +11,13 @@ import com.wangjin.salon.service.converter.DouyinVoucherConverter;
 import com.wangjin.salon.service.mapper.*;
 import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Plan;
 import com.wangjin.salon.service.model.entity.*;
-import com.wangjin.salon.service.model.form.DouyinPlanForm;
 import com.wangjin.salon.service.model.form.DouyinCreditForm;
+import com.wangjin.salon.service.model.form.DouyinPlanForm;
 import com.wangjin.salon.service.model.form.DouyinVerifyForm;
 import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
 import com.wangjin.salon.service.service.CommissionService;
+import com.wangjin.salon.service.service.RechargeOrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,7 +42,7 @@ public class DouyinOrderService {
     private final SalonMemberMapper members;
     private final SalonMemberBalanceMapper balances;
     private final SalonRechargeOrderMapper recharges;
-    private final com.wangjin.salon.service.service.RechargeOrderService rechargeService;
+    private final RechargeOrderService rechargeService;
     private final DouyinVoucherConverter converter;
     private final ObjectMapper json;
 

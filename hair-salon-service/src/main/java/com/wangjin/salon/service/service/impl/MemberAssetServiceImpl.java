@@ -12,6 +12,7 @@ import com.wangjin.salon.service.model.entity.SalonMemberBalance;
 import com.wangjin.salon.service.model.entity.SalonMemberBalanceLog;
 import com.wangjin.salon.service.model.entity.SalonMemberPointLog;
 import com.wangjin.salon.service.service.MemberAssetService;
+import com.wangjin.salon.service.service.MemberSettingsService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +30,7 @@ public class MemberAssetServiceImpl implements MemberAssetService {
     private final SalonMemberBalanceMapper balanceMapper;
     private final SalonMemberBalanceLogMapper balanceLogMapper;
     private final SalonMemberPointLogMapper pointLogMapper;
-    private final com.wangjin.salon.service.service.MemberSettingsService memberSettingsService;
+    private final MemberSettingsService memberSettingsService;
 
     /** 余额桶：1本金 2赠送 3冻结 */
     private static final int BUCKET_PRINCIPAL = 1;

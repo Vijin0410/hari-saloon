@@ -1,7 +1,7 @@
 package com.wangjin.salon.service;
 
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.wangjin.salon.service.simulation.*;
 import com.wangjin.common.security.context.*;
 import com.wangjin.salon.service.mapper.*;
 import com.wangjin.salon.service.model.entity.*;
@@ -10,13 +10,19 @@ import com.wangjin.salon.service.model.query.*;
 import com.wangjin.salon.service.model.vo.*;
 import com.wangjin.salon.service.pay.*;
 import com.wangjin.salon.service.service.*;
+import com.wangjin.salon.service.simulation.*;
+import com.wangjin.salon.system.model.entity.SysTenant;
+import com.wangjin.salon.system.service.SysTenantService;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
-import javax.sql.DataSource;
+
 import java.math.*;
 import java.nio.file.*;
 import java.time.*;
 import java.util.*;
+import java.util.function.Supplier;
+import javax.sql.DataSource;
 
 /** 显式运行的开发验收工具；不是测试类，不在常规 mvn test 中写持久数据。 */
 public final class ProductionSimulation {
@@ -45,9 +51,9 @@ public final class ProductionSimulation {
         Files.createDirectories(out);
         try(var context=SimulationSupport.createContext()) {
             if ("true".equals(System.getenv("SALON_SIMULATION_FINALIZE"))) {
-                Long tenant=context.getBean(com.wangjin.salon.system.service.SysTenantService.class)
-                        .getOne(com.baomidou.mybatisplus.core.toolkit.Wrappers.<com.wangjin.salon.system.model.entity.SysTenant>lambdaQuery()
-                                .eq(com.wangjin.salon.system.model.entity.SysTenant::getCode,code)).getId();
+                Long tenant=context.getBean(SysTenantService.class)
+                        .getOne(Wrappers.<SysTenant>lambdaQuery()
+                                .eq(SysTenant::getCode,code)).getId();
                 Long admin=new JdbcTemplate(context.getBean(DataSource.class)).queryForObject(
                         "SELECT id FROM sys_user WHERE tenant_id=? AND username='accept_admin'",Long.class,tenant);
                 SimulationSupport.login(tenant,admin,"TENANT_ADMIN");
@@ -63,7 +69,7 @@ public final class ProductionSimulation {
     static BigDecimal m(String v){return new BigDecimal(v).setScale(2,RoundingMode.HALF_UP);}
     static BigDecimal round(BigDecimal v){return v.setScale(2,RoundingMode.HALF_UP);}
     void at(LocalDateTime t,Runnable work){time=t;SimulationTime.run(t,work);}
-    <T>T timed(java.util.function.Supplier<T> work){return SimulationTime.at(time,work);}
+    <T>T timed(Supplier<T> work){return SimulationTime.at(time,work);}
     void login(long tenant,long user,String role){TenantContext.clear();UserContext.set(LoginUser.builder().tenantId(tenant).userId(user).roles(Set.of(role)).build());}
     void require(boolean ok,String message){checks.add((ok?"PASS ":"FAIL ")+message);if(!ok)throw new IllegalStateException(message);}
     void equal(BigDecimal expected,BigDecimal actual,String message){require(actual!=null&&expected.compareTo(actual)==0,message+": expected="+expected+", actual="+actual);}
@@ -201,7 +207,7 @@ public final class ProductionSimulation {
             if(l.assistant!=null){BigDecimal af=l.total().subtract(faceMain),ac=pool.subtract(main);p.staffFace.merge(l.assistant,af,BigDecimal::add);p.staffCommission.merge(l.assistant,ac,BigDecimal::add);person("SERVICE",p.id,p.no,p.store,l.assistant,af,ac,"ACCRUAL");}}
         purchases.add(p);return p;
     }
-    long savePending(OrderSaveForm form){for(int attempt=0;attempt<8;attempt++){try{return bean(OrderService.class).savePending(form);}catch(org.springframework.dao.DuplicateKeyException duplicate){if(attempt==7)throw duplicate;}}throw new IllegalStateException();}
+    long savePending(OrderSaveForm form){for(int attempt=0;attempt<8;attempt++){try{return bean(OrderService.class).savePending(form);}catch(DuplicateKeyException duplicate){if(attempt==7)throw duplicate;}}throw new IllegalStateException();}
     OrderPayForm.OrderPaymentForm payment(int method,BigDecimal amount){var r=new OrderPayForm.OrderPaymentForm();r.setPayMethod(method);r.setAmount(amount);return r;}
     void consume(Purchase p,int line,BigDecimal amount) {
         BigDecimal left=amount;

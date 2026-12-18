@@ -1,8 +1,10 @@
 package com.wangjin.salon.service.model.vo;
 
-import lombok.Data;
 import io.swagger.v3.oas.annotations.media.Schema;
+import lombok.Data;
+
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 @Data
 @Schema(description = "费用明细或工资单")
@@ -38,5 +40,5 @@ public class MonthCostVO {
     @Schema(description = "未月结条数")
     private Long pending;
     @Schema(description = "发放登记时间")
-    private java.time.LocalDateTime paidAt;
+    private LocalDateTime paidAt;
 }

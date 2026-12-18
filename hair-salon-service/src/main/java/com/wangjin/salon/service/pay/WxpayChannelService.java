@@ -1,5 +1,7 @@
 package com.wangjin.salon.service.pay;
 
+import com.wangjin.common.exception.BizException;
+import com.wangjin.salon.service.model.entity.SalonTenantPayConfig;
 import com.wechat.pay.java.core.Config;
 import com.wechat.pay.java.service.payments.model.Transaction;
 import com.wechat.pay.java.service.payments.nativepay.NativePayService;
@@ -8,12 +10,11 @@ import com.wechat.pay.java.service.payments.nativepay.model.PrepayRequest;
 import com.wechat.pay.java.service.payments.nativepay.model.PrepayResponse;
 import com.wechat.pay.java.service.payments.nativepay.model.QueryOrderByOutTradeNoRequest;
 import com.wechat.pay.java.service.refund.RefundService;
+import com.wechat.pay.java.service.refund.model.AmountReq;
 import com.wechat.pay.java.service.refund.model.CreateRequest;
 import com.wechat.pay.java.service.refund.model.QueryByOutRefundNoRequest;
 import com.wechat.pay.java.service.refund.model.Refund;
 import com.wechat.pay.java.service.refund.model.Status;
-import com.wangjin.common.exception.BizException;
-import com.wangjin.salon.service.model.entity.SalonTenantPayConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -105,7 +106,7 @@ public class WxpayChannelService implements PayChannel {
             request.setOutRefundNo(command.outRefundNo());
             request.setReason(command.reason());
             request.setNotifyUrl(command.notifyUrl());
-            com.wechat.pay.java.service.refund.model.AmountReq amount = new com.wechat.pay.java.service.refund.model.AmountReq();
+            AmountReq amount = new AmountReq();
             amount.setRefund((long) toFen(command.amount()));
             amount.setTotal((long) toFen(command.totalAmount()));
             amount.setCurrency("CNY");

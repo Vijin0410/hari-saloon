@@ -14,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDateTime;
 
 /**
  * 扫码支付充值确认执行器（回调与查单补偿共用入账链路，渠道无关：微信/支付宝同链路）。
@@ -51,7 +52,7 @@ public class RechargePayConfirmExecutor {
         // 充值单占坑：status 0->1 条件更新（并发/重试只成功一次）
         int claimed = rechargeOrderMapper.update(null, Wrappers.<SalonRechargeOrder>lambdaUpdate()
                 .set(SalonRechargeOrder::getStatus, SalonRechargeOrder.STATUS_PAID)
-                .set(SalonRechargeOrder::getPayTime, params.paidAt() != null ? params.paidAt() : java.time.LocalDateTime.now())
+                .set(SalonRechargeOrder::getPayTime, params.paidAt() != null ? params.paidAt() : LocalDateTime.now())
                 .eq(SalonRechargeOrder::getId, record.getBizId())
                 .eq(SalonRechargeOrder::getStatus, SalonRechargeOrder.STATUS_PENDING));
         if (claimed == 0) {

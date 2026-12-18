@@ -1,5 +1,6 @@
 package com.wangjin.salon.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
@@ -10,8 +11,6 @@ import com.wangjin.salon.service.mapper.SalonBalanceAllocationMapper;
 import com.wangjin.salon.service.mapper.SalonMemberBalanceBatchMapper;
 import com.wangjin.salon.service.model.entity.SalonBalanceAllocation;
 import com.wangjin.salon.service.model.entity.SalonMemberBalanceBatch;
-import com.wangjin.salon.service.model.entity.SalonMemberBalance;
-import com.wangjin.salon.service.model.entity.SalonOrder;
 import com.wangjin.salon.service.model.entity.SalonOrderItem;
 import com.wangjin.salon.service.model.entity.SalonRechargeOrder;
 import com.wangjin.salon.service.service.MemberBalanceBatchService;
@@ -19,7 +18,6 @@ import com.wangjin.salon.service.service.MemberSettingsService;
 import com.wangjin.salon.service.service.MoneyAllocation;
 import com.wangjin.salon.service.service.impl.MemberAssetServiceImpl;
 import com.wangjin.salon.service.service.impl.MemberBalanceBatchServiceImpl;
-import com.wangjin.salon.service.service.impl.MemberSettingsServiceImpl;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.AfterClass;
 import org.junit.Assume;
@@ -32,12 +30,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
-import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,11 +49,9 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import javax.sql.DataSource;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -83,7 +78,7 @@ public class BalanceBatchIntegrationTest {
                                                    MybatisPlusInterceptor interceptor) throws Exception {
             MybatisSqlSessionFactoryBean factory = new MybatisSqlSessionFactoryBean();
             factory.setDataSource(dataSource); factory.setGlobalConfig(globalConfig); factory.setPlugins(interceptor);
-            var configuration = new com.baomidou.mybatisplus.core.MybatisConfiguration();
+            var configuration = new MybatisConfiguration();
             configuration.setMapUnderscoreToCamelCase(true); factory.setConfiguration(configuration);
             factory.setMapperLocations(new PathMatchingResourcePatternResolver()
                     .getResources("classpath*:/mapper/**/*.xml"));

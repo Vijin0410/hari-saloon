@@ -1,8 +1,10 @@
 package com.wangjin.salon.service.model.form;
 
-import lombok.Data;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
+import lombok.Data;
+
+import java.time.LocalDate;
 
 @Data
 @Schema(description = "日程变更")
@@ -15,7 +17,7 @@ public class AgendaChangeForm {
     private String reason;
     @Schema(description = "新营业日")
     @FutureOrPresent
-    private java.time.LocalDate workDay;
+    private LocalDate workDay;
     @Schema(description = "新开始时间")
     @Pattern(regexp="([01][0-9]|2[0-3]):[0-5][0-9]")
     private String startAt;

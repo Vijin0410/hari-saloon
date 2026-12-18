@@ -3,13 +3,15 @@ package com.wangjin.salon.service.controller;
 import com.wangjin.common.result.PageResult;
 import com.wangjin.common.result.Result;
 import com.wangjin.salon.service.model.form.DouyinCancelForm;
+import com.wangjin.salon.service.model.form.DouyinCreditForm;
+import com.wangjin.salon.service.model.form.DouyinPlanForm;
 import com.wangjin.salon.service.model.form.DouyinPrepareForm;
 import com.wangjin.salon.service.model.form.DouyinSettlementForm;
-import com.wangjin.salon.service.model.form.DouyinPlanForm;
-import com.wangjin.salon.service.model.form.DouyinCreditForm;
+import com.wangjin.salon.service.model.form.DouyinSyncForm;
 import com.wangjin.salon.service.model.form.DouyinVerifyForm;
-import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
+import com.wangjin.salon.service.model.vo.DouyinLineVO;
+import com.wangjin.salon.service.model.vo.DouyinSyncVO;
 import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
 import com.wangjin.salon.service.service.DouyinVoucherService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -18,6 +20,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+
 import java.util.List;
 
 @Tag(name = "抖音团购核销")
@@ -87,14 +90,14 @@ public class DouyinVoucherController {
     @PostMapping("/sync")
     @Operation(summary="按核销日期同步一页预计分账并比对")
     @PreAuthorize("hasAuthority('biz:douyin:settle')")
-    public Result<com.wangjin.salon.service.model.vo.DouyinSyncVO> sync(@Valid @RequestBody com.wangjin.salon.service.model.form.DouyinSyncForm form) {
+    public Result<DouyinSyncVO> sync(@Valid @RequestBody DouyinSyncForm form) {
         return Result.success(service.sync(form));
     }
 
     @GetMapping("/probe")
     @Operation(summary="只读检测门店与来客根账户")
     @PreAuthorize("hasAuthority('biz:douyin:settle')")
-    public Result<com.wangjin.salon.service.model.vo.DouyinSyncVO> probe(@RequestParam Long storeId) {
+    public Result<DouyinSyncVO> probe(@RequestParam Long storeId) {
         return Result.success(service.probe(storeId));
     }
 

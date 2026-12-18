@@ -3,6 +3,7 @@ package com.wangjin.salon.service.service;
 import com.wangjin.salon.service.model.form.OrderRefundForm;
 import com.wangjin.salon.service.model.vo.OrderRefundVO;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -27,7 +28,7 @@ public interface OrderRefundService {
     /** 仅供租户补偿任务使用：已知不存在或明确失败的分摊行按原单号重发。 */
     void retryPayment(Long paymentId);
 
-    OrderRefundVO preview(Long orderId, java.math.BigDecimal amount);
+    OrderRefundVO preview(Long orderId, BigDecimal amount);
 
     /**
      * 订单退款记录（含分摊明细，时间倒序）。

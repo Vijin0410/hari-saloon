@@ -1,8 +1,11 @@
 package com.wangjin.salon.service.model.form;
 
-import lombok.Data;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.*;
+import lombok.Data;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Data
 @Schema(description = "按券核对平台账单与实际到账")
@@ -12,16 +15,16 @@ public class DouyinSettlementForm {
     private String statementRef;
     @Schema(description = "费前分账金额")
     @NotNull @Digits(integer = 9, fraction = 2) @DecimalMin("0.01")
-    private java.math.BigDecimal settledGross;
+    private BigDecimal settledGross;
     @Schema(description = "手续费")
     @NotNull @Digits(integer = 9, fraction = 2) @DecimalMin("0")
-    private java.math.BigDecimal settledFee;
+    private BigDecimal settledFee;
     @Schema(description = "实际到账金额")
     @NotNull @Digits(integer = 9, fraction = 2) @DecimalMin("0")
-    private java.math.BigDecimal settledNet;
+    private BigDecimal settledNet;
     @Schema(description = "银行到账日期")
     @NotNull
-    private java.time.LocalDate receivedDate;
+    private LocalDate receivedDate;
     @Schema(description = "更正所依据的版本，首次确认不传")
     @Min(0)
     private Integer version;

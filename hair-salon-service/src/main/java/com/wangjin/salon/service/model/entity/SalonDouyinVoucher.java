@@ -5,6 +5,9 @@ import com.wangjin.common.base.BaseTenantEntity;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.ToString;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Data
@@ -45,7 +48,7 @@ public class SalonDouyinVoucher extends BaseTenantEntity<Long> {
     /** 抖音订单标识 */
     private String platformOrder;
     /** 平台返回用户实付（元） */
-    private java.math.BigDecimal buyerPaid;
+    private BigDecimal buyerPaid;
     /** 核销套餐版本 */
     private Long planId;
     /** 核销主服务人员ID */
@@ -57,25 +60,25 @@ public class SalonDouyinVoucher extends BaseTenantEntity<Long> {
     /** 关联消费或充值订单号 */
     private String orderNo;
     /** 套餐预计费前应收（元） */
-    private java.math.BigDecimal expectedAmount;
+    private BigDecimal expectedAmount;
     /** 账单明细唯一编号 */
     private String statementRef;
     /** 账单费前分账金额（元） */
-    private java.math.BigDecimal settledGross;
+    private BigDecimal settledGross;
     /** 账单手续费（元） */
-    private java.math.BigDecimal settledFee;
+    private BigDecimal settledFee;
     /** 实际到账金额（元） */
-    private java.math.BigDecimal settledNet;
+    private BigDecimal settledNet;
     /** 银行到账日期 */
-    private java.time.LocalDate receivedDate;
+    private LocalDate receivedDate;
     /** 核对人ID */
     private Long settledBy;
     /** 核对时间 */
-    private java.time.LocalDateTime settledAt;
+    private LocalDateTime settledAt;
     /** 对账版本 */
     private Integer settlementVersion;
     /** 储值券充值会员ID */
     private Long memberId;
     /** 储值券赠送额（元） */
-    private java.math.BigDecimal giftAmount;
+    private BigDecimal giftAmount;
 }

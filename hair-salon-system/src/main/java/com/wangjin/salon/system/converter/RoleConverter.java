@@ -2,6 +2,7 @@ package com.wangjin.salon.system.converter;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.wangjin.common.web.model.Option;
+import com.wangjin.salon.system.constant.RoleCodes;
 import com.wangjin.salon.system.model.entity.SysRole;
 import com.wangjin.salon.system.model.form.RoleForm;
 import com.wangjin.salon.system.model.vo.RolePageVO;
@@ -14,7 +15,7 @@ import java.util.List;
 /**
  * 角色对象转换器
  */
-@Mapper(componentModel = "spring")
+@Mapper(componentModel = "spring", imports = RoleCodes.class)
 public interface RoleConverter {
 
     Page<RolePageVO> entity2Page(Page<SysRole> page);
@@ -30,6 +31,6 @@ public interface RoleConverter {
     SysRole form2Entity(RoleForm roleForm);
 
     @Mapping(target = "preset",
-            expression = "java(com.wangjin.salon.system.constant.RoleCodes.isPreset(entity.getCode()))")
+            expression = "java(RoleCodes.isPreset(entity.getCode()))")
     RoleForm entity2Form(SysRole entity);
 }

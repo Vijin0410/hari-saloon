@@ -1,5 +1,6 @@
 package com.wangjin.salon.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.config.GlobalConfig;
 import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
 import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
@@ -24,8 +25,8 @@ import com.wangjin.salon.system.util.TenantContextRunner;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.*;
 import org.mapstruct.factory.Mappers;
-import org.mybatis.spring.annotation.MapperScan;
 import org.mockito.ArgumentCaptor;
+import org.mybatis.spring.annotation.MapperScan;
 import org.springframework.context.annotation.*;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,7 +37,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,6 +46,7 @@ import java.sql.Statement;
 import java.time.LocalDateTime;
 import java.util.Set;
 import java.util.UUID;
+import javax.sql.DataSource;
 
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -75,7 +76,7 @@ public class RechargeRefundIntegrationTest {
         @Bean SqlSessionFactory sqlSessionFactory(DataSource dataSource, GlobalConfig globalConfig, MybatisPlusInterceptor interceptor) throws Exception {
             MybatisSqlSessionFactoryBean factory = new MybatisSqlSessionFactoryBean();
             factory.setDataSource(dataSource); factory.setGlobalConfig(globalConfig); factory.setPlugins(interceptor);
-            var configuration = new com.baomidou.mybatisplus.core.MybatisConfiguration();
+            var configuration = new MybatisConfiguration();
             configuration.setMapUnderscoreToCamelCase(true); factory.setConfiguration(configuration);
             factory.setMapperLocations(new PathMatchingResourcePatternResolver().getResources("classpath*:/mapper/**/*.xml"));
             return factory.getObject();

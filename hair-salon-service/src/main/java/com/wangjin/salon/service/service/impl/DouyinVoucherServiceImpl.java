@@ -26,6 +26,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
+import com.wangjin.salon.service.model.vo.DouyinSyncVO;
+import com.wangjin.salon.service.model.form.DouyinSyncForm;
+import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Scope;
+import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Bill;
+import com.wangjin.salon.system.util.TenantContextRunner;
 import java.time.ZoneId;
 import java.util.*;
 
@@ -40,6 +45,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     private final DouyinVoucherConverter converter;
     private final Sm4Cipher cipher;
     private final TransactionTemplate transactions;
+    private final org.springframework.core.env.Environment env;
 
     private static LocalDateTime now() {
         return LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
@@ -230,8 +236,12 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
                 .eq(SalonDouyinVoucher::getTenantId, tenant()).eq(SalonDouyinVoucher::getId, id).last("FOR UPDATE"));
         if (row == null) throw new BizException("记录不存在");
         staffAccess(row.getStoreId());
-        if (!"VERIFIED".equals(row.getStatus()) || row.getOrderId() == null || row.getSettledAt() != null)
-            throw new BizException("仅可核对已开单且未到账的有效核销");
+        if (!"VERIFIED".equals(row.getStatus()) || row.getOrderId() == null )
+            throw new BizException("仅可核对已开单的有效核销");
+        boolean correcting=row.getSettledAt()!=null;
+        if (correcting && (!row.getSettlementVersion().equals(form.getVersion()) || form.getReason()==null || form.getReason().isBlank()))
+            throw new BizException("已到账，请刷新并填写更正原因");
+        if (!correcting && form.getVersion()!=null) throw new BizException("请先核对到账");
         if (form.getSettledGross().subtract(form.getSettledFee()).compareTo(form.getSettledNet()) != 0)
             throw new BizException("费前分账减手续费必须等于实际到账");
         if (form.getReceivedDate().isBefore(row.getVerifiedAt().toLocalDate()) || form.getReceivedDate().isAfter(now().toLocalDate()))
@@ -243,12 +253,85 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
         row.setReceivedDate(form.getReceivedDate());
         row.setSettledBy(SecurityUtils.getUserId());
         row.setSettledAt(now());
+        row.setSettlementVersion(row.getSettlementVersion()+1);
+        if (correcting) mapper.revision(row,form.getReason().trim(),cn.hutool.core.util.IdUtil.getSnowflakeNextId());
         try {
             mapper.updateById(row);
         } catch (DuplicateKeyException e) {
             throw new BizException("此账单明细已被核对，请核实编号");
         }
         return converter.toVO(row);
+    }
+
+    @Override
+    public DouyinSyncVO probe(Long store) {
+        staffAccess(store);
+        var result=new DouyinSyncVO();
+        result.setMessage(client.probe(tenant(),client.poi(tenant(),store)));
+        return result;
+    }
+
+    @Override
+    public DouyinSyncVO sync(DouyinSyncForm form) {
+        staffAccess(form.getStoreId());
+        return pull(new Scope(tenant(),form.getStoreId(),form.getBillDate()),true);
+    }
+
+    // 每次调度只处理一个指定门店的一页。滚动续取昨日账单，跨日未完成的页可由界面续取。
+    @Override
+    public void syncConfigured() {
+        String[] scope=env.getProperty("SALON_DOUYIN_SYNC_STORE","").split("/");
+        if (scope.length!=2) throw new BizException("请配置同步租户与门店");
+        Long t=Long.valueOf(scope[0]), store=Long.valueOf(scope[1]);
+        TenantContextRunner.run(t,()->{
+            var target=stores.selectById(store);
+            if (target!=null && t.equals(target.getTenantId()) && Integer.valueOf(1).equals(target.getStatus()))
+                pull(new Scope(t,store,now().toLocalDate().minusDays(1)),false);
+        });
+    }
+
+    private DouyinSyncVO pull(Scope q,boolean interactive) {
+        String poi=client.poi(q.tenant(),q.store());
+        var result=new DouyinSyncVO();
+        String previous=mapper.cursor(q);
+        List<Bill> bills=new ArrayList<>();
+        String next="0";
+        if ("DEMO".equals(poi)) {
+            for (var row:mapper.selectList(Wrappers.<SalonDouyinVoucher>lambdaQuery()
+                    .eq(SalonDouyinVoucher::getTenantId,q.tenant()).eq(SalonDouyinVoucher::getStoreId,q.store())
+                    .eq(SalonDouyinVoucher::getPoiId,poi).eq(SalonDouyinVoucher::getStatus,"VERIFIED")
+                    .ge(SalonDouyinVoucher::getVerifiedAt,q.day().atStartOfDay())
+                    .lt(SalonDouyinVoucher::getVerifiedAt,q.day().plusDays(1).atStartOfDay()))) {
+                if (row.getPlatformOrder()!=null) bills.add(new Bill("DEMO-"+row.getId(),row.getCertificateId(),
+                        row.getPlatformOrder(),row.getBuyerPaid(),"DEMO"));
+            }
+        } else {
+            var data=client.ledger(q.tenant(),q.day().toString(),previous==null?"0":previous);
+            if (!data.path("ledger_records").isArray() || !data.path("has_more").isBoolean())
+                throw new BizException("账单结构异常，请检查平台响应");
+            for (var b:data.path("ledger_records")) {
+                if (!poi.equals(b.path("poi_id").asText())) continue;
+                String id=b.path("ledger_id").asText(""), order=b.path("order_id").asText("");
+                String cert=b.path("certificate").path("certificate_id").asText("");
+                if (id.isBlank() || cert.isBlank() || order.isBlank()) throw new BizException("账单缺少唯一标识");
+                var cents=b.path("amount").path("pay");
+                bills.add(new Bill(id,cert,order,cents.isIntegralNumber()&&cents.canConvertToLong()
+                        ?java.math.BigDecimal.valueOf(cents.asLong(),2):null,b.path("status").asText()));
+            }
+            if (data.path("has_more").asBoolean()) {
+                next=data.path("cursor").asText("");
+                if (next.isBlank() || next.equals(previous) || "0".equals(next)) throw new BizException("账单游标异常");
+                result.setMore(true);
+            }
+        }
+        String cursor=next;
+        transactions.executeWithoutResult(tx->{
+            if (!bills.isEmpty()) mapper.bills(q,bills);
+            mapper.progress(q,cursor);
+        });
+        result.setMessage(("DEMO".equals(poi)?"本地演示 · ":"")+"本页同步 "+bills.size()+" 条"+(result.isMore()?"，请继续拉取":"，仅作核对"));
+        if (interactive) result.setRecords(mapper.compare(q));
+        return result;
     }
 
     @Override

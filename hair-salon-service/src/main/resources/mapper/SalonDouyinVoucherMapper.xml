@@ -22,4 +22,41 @@
         INSERT INTO salon_douyin_plan(id,tenant_id,store_id,poi_id,product_id,sku_id,items_json,create_by)
         VALUES(#{plan.id},#{v.tenantId},#{v.storeId},#{v.poiId},#{v.productId},#{v.skuId},#{plan.itemsJson},#{user})
     </insert>
+    <select id="cursor" resultType="string">
+        SELECT page_cursor FROM salon_dy_sync WHERE tenant_id=#{q.tenant} AND store_id=#{q.store} AND bill_date=#{q.day}
+    </select>
+    <insert id="progress">
+        INSERT INTO salon_dy_sync(tenant_id,store_id,bill_date,page_cursor,updated_at)
+        VALUES(#{q.tenant},#{q.store},#{q.day},#{cursor},now())
+        ON CONFLICT(tenant_id,store_id,bill_date) DO UPDATE SET page_cursor=excluded.page_cursor,updated_at=now()
+    </insert>
+    <insert id="bills">
+        INSERT INTO salon_dy_ledger(tenant_id,store_id,bill_date,ledger_id,certificate_id,platform_order,paid,status,updated_at)
+        VALUES <foreach collection="rows" item="r" separator=",">
+         (#{q.tenant},#{q.store},#{q.day},#{r.ledger},#{r.certificate},#{r.order},#{r.paid},#{r.status},now())
+        </foreach>
+        ON CONFLICT(tenant_id,store_id,bill_date,ledger_id) DO UPDATE SET paid=excluded.paid,status=excluded.status,
+        certificate_id=excluded.certificate_id,platform_order=excluded.platform_order,updated_at=now()
+    </insert>
+    <select id="compare" resultType="com.wangjin.salon.service.model.vo.DouyinLedgerVO">
+        WITH bills AS (SELECT tenant_id,ledger_id,platform_order,certificate_id,paid,count(*) OVER(PARTITION BY certificate_id) copies
+          FROM salon_dy_ledger WHERE tenant_id=#{q.tenant} AND store_id=#{q.store} AND bill_date=#{q.day}),
+        local_orders AS (SELECT tenant_id,order_no,platform_order,certificate_id,buyer_paid FROM salon_douyin_voucher
+          WHERE tenant_id=#{q.tenant} AND store_id=#{q.store} AND deleted=0 AND status='VERIFIED'
+            AND verified_at &gt;= #{q.day} AND verified_at &lt; #{q.day} + 1)
+        SELECT b.ledger_id,coalesce(b.platform_order,v.platform_order) platform_order,v.order_no,b.paid,v.buyer_paid,
+          CASE WHEN b.ledger_id IS NULL THEN '待出账或缺账单' WHEN v.certificate_id IS NULL THEN '缺本地有效核销'
+          WHEN b.copies!=1 THEN '多条分账待复核' WHEN b.platform_order IS DISTINCT FROM v.platform_order THEN '订单不符'
+          WHEN b.paid IS NULL OR v.buyer_paid IS NULL THEN '金额缺失' WHEN b.paid!=v.buyer_paid THEN '金额差异'
+          ELSE '券、订单与支付金额相符' END comparison
+        FROM bills b FULL JOIN local_orders v ON v.tenant_id=b.tenant_id AND v.certificate_id=b.certificate_id ORDER BY b.ledger_id,v.order_no
+    </select>
+    <insert id="revision">
+        INSERT INTO salon_dy_revision(id,tenant_id,voucher_id,before_json,after_json,reason,actor)
+        SELECT #{id},tenant_id,id,jsonb_build_object('ref',statement_ref,'gross',settled_gross,'fee',settled_fee,
+         'net',settled_net,'date',received_date,'actor',settled_by,'at',settled_at),
+         jsonb_build_object('ref',CAST(#{v.statementRef} AS text),'gross',CAST(#{v.settledGross} AS numeric),'fee',CAST(#{v.settledFee} AS numeric),
+         'net',CAST(#{v.settledNet} AS numeric),'date',CAST(#{v.receivedDate} AS date)),#{reason},#{v.settledBy}
+        FROM salon_douyin_voucher WHERE tenant_id=#{v.tenantId} AND id=#{v.id}
+    </insert>
 </mapper>

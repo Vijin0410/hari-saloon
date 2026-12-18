@@ -22,4 +22,10 @@ public class DouyinSettlementForm {
     @Schema(description = "银行到账日期")
     @NotNull
     private java.time.LocalDate receivedDate;
+    @Schema(description = "更正所依据的版本，首次确认不传")
+    @Min(0)
+    private Integer version;
+    @Schema(description = "更正原因")
+    @Size(max=200)
+    private String reason;
 }

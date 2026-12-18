@@ -1,6 +1,13 @@
 import { get, post } from '@/shared/api/client';
 import type { PageData } from '@/types';
-import type { Ticket, Line, Plan, Staff, Settlement } from '@/features/douyin/model/douyinSchemas';
+import type {
+  Ticket,
+  Line,
+  Plan,
+  Staff,
+  Settlement,
+  SyncResult,
+} from '@/features/douyin/model/douyinSchemas';
 const base = '/v1/douyin-vouchers';
 export const douyinApi = {
   page: (storeId: string, pageNum: number) =>
@@ -14,6 +21,9 @@ export const douyinApi = {
       staffId: staff.staffId,
       assistantId: staff.assistantId || null,
     }),
+  probe: (storeId: string) => get<SyncResult>(base + '/probe', { params: { storeId } }),
+  sync: (storeId: string, billDate: string) =>
+    post<SyncResult>(base + '/sync', { storeId, billDate }),
   settle: (id: string, data: Settlement) => post<Ticket>(base + '/' + id + '/settle', data),
   cancel: (id: string, reason: string) => post<Ticket>(base + '/' + id + '/cancel', { reason }),
   check: (id: string) => post<Ticket>(base + '/' + id + '/check'),

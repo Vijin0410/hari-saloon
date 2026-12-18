@@ -303,3 +303,5 @@
 - 2026-07-28: user/role/menu 按钮种子 + 三 Controller `@PreAuthorize`；perms 走 JWT authorities
 
 - /trade/agenda 排班与预约。/api/v1/agenda/day 按门店日期及服务返回可约时间；biz:agenda:list、shift、book 分权，班次和预约按员工行加锁。
+
+- 抖音 /probe、/sync 和更正沿用 biz:douyin:settle。更正需 version 与 reason，接入配置见 docs/douyin-guide.md。

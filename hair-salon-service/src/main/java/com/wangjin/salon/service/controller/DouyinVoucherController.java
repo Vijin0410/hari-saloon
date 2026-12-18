@@ -76,6 +76,20 @@ public class DouyinVoucherController {
         return Result.success(service.settle(id, form));
     }
 
+    @PostMapping("/sync")
+    @Operation(summary="按核销日期同步一页预计分账并比对")
+    @PreAuthorize("hasAuthority('biz:douyin:settle')")
+    public Result<com.wangjin.salon.service.model.vo.DouyinSyncVO> sync(@Valid @RequestBody com.wangjin.salon.service.model.form.DouyinSyncForm form) {
+        return Result.success(service.sync(form));
+    }
+
+    @GetMapping("/probe")
+    @Operation(summary="只读检测门店与来客根账户")
+    @PreAuthorize("hasAuthority('biz:douyin:settle')")
+    public Result<com.wangjin.salon.service.model.vo.DouyinSyncVO> probe(@RequestParam Long storeId) {
+        return Result.success(service.probe(storeId));
+    }
+
     @PostMapping("/{id}/check")
     @Operation(summary = "查询并核对不确定的核销结果")
     @PreAuthorize("hasAuthority('biz:douyin:verify')")

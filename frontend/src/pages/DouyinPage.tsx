@@ -13,6 +13,7 @@ import { prepareSchema, cancelSchema, type Ticket } from '@/features/douyin/mode
 import { Badge } from '@/shared/ui/Badge';
 import { Button } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
+import { Ledger } from '@/features/douyin/ui/Ledger';
 import { SettlementDrawer } from '@/features/douyin/ui/SettlementDrawer';
 import { ServicePlan, ServiceVerify } from '@/features/douyin/ui/ServicePlan';
 import { formatCurrency as money } from '@/shared/lib/format';
@@ -252,6 +253,7 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
           )}
         </Card>
       )}
+      {can('biz:douyin:settle') && <Ledger store={store} />}
       {notice && (
         <div
           role="status"
@@ -359,7 +361,11 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                   title: '操作',
                   align: 'right',
                   render: (r) =>
-                    r.status === 'VERIFIED' && !r.settledAt ? (
+                    r.settledAt && can('biz:douyin:settle') ? (
+                      <Button size="sm" variant="ghost" disabled={busy} onClick={() => setBill(r)}>
+                        更正账单
+                      </Button>
+                    ) : r.status === 'VERIFIED' && !r.settledAt ? (
                       <div className="flex justify-end gap-1">
                         {r.orderNo && can('biz:douyin:settle') && (
                           <Button size="sm" disabled={busy} onClick={() => setBill(r)}>

@@ -72,4 +72,6 @@ public class SalonDouyinVoucher extends BaseTenantEntity<Long> {
     private Long settledBy;
     /** 核对时间 */
     private java.time.LocalDateTime settledAt;
+    /** 对账版本 */
+    private Integer settlementVersion;
 }

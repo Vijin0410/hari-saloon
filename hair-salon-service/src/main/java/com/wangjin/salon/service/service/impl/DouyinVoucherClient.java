@@ -147,9 +147,36 @@ public class DouyinVoucherClient {
                 + "，缺少可匹配的本次流水，请在抖音来客核对，勿重复核销");
     }
 
+    String account(Long tenant) {
+        var account=env.getProperty("SALON_DOUYIN_ACCOUNT_"+tenant,"");
+        if (!account.matches("[0-9]{1,32}")) throw new BizException("请配置抖音来客商户根账户ID");
+        return account;
+    }
+
+    String probe(Long tenant,String poi) {
+        if ("DEMO".equals(poi)) return "本地演示 · 未访问抖音";
+        String account=account(tenant);
+        var data=call(tenant,"shop",Map.of("poi_id",poi,"size","10","page","1"),null);
+        for (var p:data.path("pois")) {
+            String root=p.path("account").path("root_account").path("account_id")
+                    .asText(p.path("root_account").path("account_id").asText(""));
+            if (poi.equals(p.path("poi").path("poi_id").asText()) && account.equals(root))
+                return "门店查询成功 · "+p.path("poi").path("poi_name").asText(poi)+" · 核销与对账权限需分别验证";
+        }
+        throw new BizException("没有匹配的 POI 与根账户，请检查门店管理权限及绑定");
+    }
+
+    JsonNode ledger(Long tenant,String date,String cursor) {
+        return call(tenant,"ledger",Map.of("account_id",account(tenant),"bill_date",date,"size","50","cursor",cursor),null);
+    }
+
     private JsonNode call(Long tenant, String action, Map<String,String> query, Map<String,Object> body) {
         try {
-            UriComponentsBuilder uri = UriComponentsBuilder.fromHttpUrl(API + action + "/");
+            UriComponentsBuilder uri = UriComponentsBuilder.fromHttpUrl(switch(action) {
+                case "shop" -> "https://open.douyin.com/goodlife/v1/shop/poi/query/";
+                case "ledger" -> "https://open.douyin.com/goodlife/v1/settle/ledger/query/";
+                default -> API + action + "/";
+            });
             query.keySet().forEach(k -> uri.queryParam(k, "{" + k + "}"));
             HttpRequest.Builder req = HttpRequest.newBuilder(uri.encode().buildAndExpand(query).toUri())
                     .timeout(Duration.ofSeconds(8)).header("Content-Type", "application/json")
@@ -159,7 +186,7 @@ public class DouyinVoucherClient {
             if (response.statusCode() != 200) throw new BizException("抖音请求失败，请核对授权和平台状态");
             JsonNode root = json.readTree(response.body());
             JsonNode data = root.path("data");
-            if (data.path("error_code").asInt(-1) != 0 || root.path("extra").path("error_code").asInt(-1) != 0)
+            if (data.path("error_code").asInt("shop".equals(action)?0:-1) != 0 || root.path("extra").path("error_code").asInt(-1) != 0)
                 throw new BizException("抖音未确认成功，请核对券码、门店及应用授权");
             return data;
         } catch (InterruptedException e) {

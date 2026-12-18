@@ -2112,3 +2112,62 @@ COMMENT ON COLUMN salon_agenda_notice.create_time IS '调整时间';
 COMMENT ON COLUMN salon_agenda_notice.notified_by IS '通知人ID';
 COMMENT ON COLUMN salon_agenda_notice.notified_at IS '实际通知时间';
 CREATE INDEX IF NOT EXISTS idx_agenda_notice ON salon_agenda_notice(tenant_id,store_id,agenda_id) WHERE notified_at IS NULL;
+
+-- PostgreSQL 抖音账单同步及更正。依赖抖音逐券核对增量，沿用到账核对权限。
+
+-- PostgreSQL 到账更正版本
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settlement_version int NOT NULL DEFAULT 0;
+COMMENT ON COLUMN salon_douyin_voucher.settlement_version IS '对账版本';
+CREATE TABLE IF NOT EXISTS salon_dy_revision (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    voucher_id bigint NOT NULL,
+    before_json jsonb NOT NULL,
+    after_json jsonb NOT NULL,
+    reason varchar(200) NOT NULL,
+    actor bigint NOT NULL,
+    created_at timestamp DEFAULT now()
+);
+COMMENT ON TABLE salon_dy_revision IS '抖音账单更正记录';
+COMMENT ON COLUMN salon_dy_revision.id IS '记录ID';
+COMMENT ON COLUMN salon_dy_revision.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_dy_revision.voucher_id IS '核销ID';
+COMMENT ON COLUMN salon_dy_revision.before_json IS '更正前账目信息';
+COMMENT ON COLUMN salon_dy_revision.after_json IS '更正后账目信息';
+COMMENT ON COLUMN salon_dy_revision.reason IS '更正原因';
+COMMENT ON COLUMN salon_dy_revision.actor IS '操作人';
+COMMENT ON COLUMN salon_dy_revision.created_at IS '操作时间';
+CREATE TABLE IF NOT EXISTS salon_dy_sync (
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    bill_date date NOT NULL,
+    page_cursor varchar(100) NOT NULL,
+    updated_at timestamp NOT NULL, PRIMARY KEY(tenant_id,store_id,bill_date)
+);
+COMMENT ON TABLE salon_dy_sync IS '抖音账单同步进度';
+COMMENT ON COLUMN salon_dy_sync.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_dy_sync.store_id IS '门店ID';
+COMMENT ON COLUMN salon_dy_sync.bill_date IS '核销日';
+COMMENT ON COLUMN salon_dy_sync.page_cursor IS '下一页游标';
+COMMENT ON COLUMN salon_dy_sync.updated_at IS '最后同步时间';
+CREATE TABLE IF NOT EXISTS salon_dy_ledger (
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    bill_date date NOT NULL,
+    ledger_id varchar(150) NOT NULL,
+    certificate_id varchar(100) NOT NULL,
+    platform_order varchar(100) NOT NULL,
+    paid numeric(12,2),
+    status varchar(30),
+    updated_at timestamp NOT NULL, PRIMARY KEY(tenant_id,store_id,bill_date,ledger_id)
+);
+COMMENT ON TABLE salon_dy_ledger IS '抖音预计分账原始明细（不含券码）';
+COMMENT ON COLUMN salon_dy_ledger.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_dy_ledger.store_id IS '门店ID';
+COMMENT ON COLUMN salon_dy_ledger.bill_date IS '核销日';
+COMMENT ON COLUMN salon_dy_ledger.ledger_id IS '平台账单标识';
+COMMENT ON COLUMN salon_dy_ledger.certificate_id IS '平台券标识';
+COMMENT ON COLUMN salon_dy_ledger.platform_order IS '平台订单号';
+COMMENT ON COLUMN salon_dy_ledger.paid IS '平台支付金额';
+COMMENT ON COLUMN salon_dy_ledger.status IS '原始状态码';
+COMMENT ON COLUMN salon_dy_ledger.updated_at IS '最后拉取时间';

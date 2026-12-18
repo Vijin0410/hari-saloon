@@ -8,6 +8,7 @@
 | [系统使用说明书 Word版](理发店管理系统使用说明书.docx) | 面向租户管理员、店长、员工及平台管理员；默认权限、首次配置、会员与积分、活动、收银订单、退款、财报日结、对账和提成，含可点击目录与操作清单 |
 | [实施状态与待办](hair-salon-implementation-plan.md) | 当前已实现范围、未部署/未验收项、后续任务的唯一进度入口 |
 | [业务需求](hair-salon-saas-requirements.md) | 产品目标和验收要求；需求存在不代表已实现 |
+| [抖音来客接入说明](douyin-guide.md) | 授权、部署、联通测试、账单同步和验收 |
 | [交易与验收说明](business-verification.md) | 收银金额、优惠联动、模拟入口、检查命令和证据位置 |
 | [储值与绩效规则](stored-value-performance-optimization.md) | 批次、收入、退款、劳动提成规则及工资成本利润设计边界 |
 | [支付设计](payment-design.md) | 已有支付/退款确认链路、渠道SPI和未接入渠道边界 |

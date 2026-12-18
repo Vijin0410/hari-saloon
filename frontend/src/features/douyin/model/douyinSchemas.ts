@@ -28,6 +28,7 @@ export interface Ticket {
   settledGross?: number;
   settledFee?: number;
   settledNet?: number;
+  settlementVersion?: number;
   statementRef?: string;
   receivedDate?: string;
   verifyId?: string;
@@ -74,6 +75,8 @@ export type Plan = z.infer<typeof planSchema>;
 const amount = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/, '请填写非负金额，最多两位小数');
 export const settlementSchema = z
   .object({
+    version: z.number().int().min(0).optional(),
+    reason: z.string().trim().max(200).optional(),
     statementRef: z
       .string()
       .trim()
@@ -89,4 +92,17 @@ export const settlementSchema = z
       Math.round(Number(v.settledNet) * 100),
     { message: '费前分账减手续费必须等于实际到账', path: ['settledNet'] },
   );
+export const syncSchema = z.object({ billDate: z.iso.date('请选择核销日期') });
+export interface SyncResult {
+  message: string;
+  more: boolean;
+  records?: {
+    ledgerId?: string;
+    orderNo?: string;
+    platformOrder?: string;
+    comparison: string;
+    paid?: number;
+    buyerPaid?: number;
+  }[];
+}
 export type Settlement = z.infer<typeof settlementSchema>;

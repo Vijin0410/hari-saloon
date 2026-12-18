@@ -144,6 +144,20 @@ public class DouyinVoucherIntegrationTest {
                     assertEquals(0,settled.getNetRevenue().compareTo(bill.getSettledNet()));
                     assertEquals(0,settled.getGrossRevenue().compareTo(bill.getSettledGross()));
                     assertEquals(0,settled.getChannelFee().compareTo(bill.getSettledFee()));
+                    assertTrue(service.probe(1L).getMessage().contains("演示"));
+                    var sync=new DouyinSyncForm();
+                    sync.setStoreId(1L); sync.setBillDate(period.getStartDate());
+                    service.sync(sync);
+                    assertEquals("券、订单与支付金额相符",service.sync(sync).getRecords().get(0).getComparison());
+                    assertEquals(1,db.queryForObject("SELECT count(*) FROM salon_dy_ledger",Integer.class).intValue());
+                    db.update("INSERT INTO salon_dy_ledger VALUES(1,1,?,'orphan','missing','absent',1,'DEMO',now())",period.getStartDate());
+                    assertEquals(2,service.sync(sync).getRecords().size());
+                    bill.setVersion(1); bill.setReason("账单修订"); bill.setSettledFee(new BigDecimal("3"));
+                    bill.setSettledNet(new BigDecimal("49"));
+                    service.settle(sale.getId(),bill);
+                    assertThrows(RuntimeException.class,()->service.settle(sale.getId(),bill));
+                    assertEquals(1,db.queryForObject("SELECT count(*) FROM salon_dy_revision",Integer.class).intValue());
+                    assertEquals(0,finance.report(query).getSummary().getNetRevenue().compareTo(bill.getSettledNet()));
                 }
             } finally {
                 System.clearProperty("SALON_DOUYIN_POI_1_1");

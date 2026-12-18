@@ -17,6 +17,9 @@ public interface DouyinVoucherService {
     DouyinVoucherVO verify(Long id, DouyinVerifyForm form);
     DouyinVoucherVO cancel(Long id, String reason);
     DouyinVoucherVO settle(Long id, DouyinSettlementForm form);
+    com.wangjin.salon.service.model.vo.DouyinSyncVO sync(com.wangjin.salon.service.model.form.DouyinSyncForm form);
+    com.wangjin.salon.service.model.vo.DouyinSyncVO probe(Long store);
+    void syncConfigured();
     DouyinVoucherVO check(Long id);
     Page<DouyinVoucherVO> page(DouyinVoucherQuery query);
 }

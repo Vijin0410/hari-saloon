@@ -81,4 +81,6 @@ public class DouyinVoucherVO {
     private Long settledBy;
     @Schema(description = "核对时间")
     private java.time.LocalDateTime settledAt;
+    @Schema(description = "对账版本")
+    private Integer settlementVersion;
 }

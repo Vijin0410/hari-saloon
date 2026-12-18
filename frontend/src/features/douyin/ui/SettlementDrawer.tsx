@@ -26,14 +26,27 @@ export function SettlementDrawer({
     control,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm({ resolver: zodResolver(settlementSchema) });
+    setError: fieldError,
+  } = useForm({
+    resolver: zodResolver(settlementSchema),
+    defaultValues: ticket.settledAt
+      ? {
+          statementRef: ticket.statementRef,
+          receivedDate: ticket.receivedDate,
+          settledGross: String(ticket.settledGross),
+          settledFee: String(ticket.settledFee),
+          settledNet: String(ticket.settledNet),
+          version: ticket.settlementVersion,
+        }
+      : {},
+  });
   const gross = useWatch({ control, name: 'settledGross' });
   const difference =
     Math.round(Number(gross) * 100) - Math.round(Number(ticket.expectedAmount) * 100);
   return (
     <Drawer
       open
-      title="核对团购到账"
+      title={ticket.settledAt ? '更正已确认账单' : '核对团购到账'}
       description={ticket.title + ' · ' + ticket.orderNo}
       onClose={() => {
         if (!isSubmitting) close();
@@ -44,6 +57,10 @@ export function SettlementDrawer({
         onSubmit={handleSubmit(async (v) => {
           setError('');
           try {
+            if (ticket.settledAt && !v.reason) {
+              fieldError('reason', { message: '请填写更正原因' });
+              return;
+            }
             await douyinApi.settle(ticket.id, v);
             saved();
           } catch (e) {
@@ -106,13 +123,18 @@ export function SettlementDrawer({
         <p className="text-sm text-amber-700 dark:text-amber-400">
           请核对抖音账单与银行流水。确认后不能重复记账或撤销核销，原提成按套餐约定金额保留。
         </p>
+        {ticket.settledAt && (
+          <Field label="更正原因" error={errors.reason?.message}>
+            <Input maxLength={200} invalid={!!errors.reason} {...register('reason')} />
+          </Field>
+        )}
         {error && (
           <p role="alert" className="text-rose-500">
             {error}
           </p>
         )}
         <Button type="submit" loading={isSubmitting}>
-          确认已到账
+          {ticket.settledAt ? '确认更正' : '确认已到账'}
         </Button>
       </form>
     </Drawer>

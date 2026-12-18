@@ -161,6 +161,7 @@ public final class SimulationSupport {
         @Bean AlipayParamVerifier alipayParamVerifier() { return mock(AlipayParamVerifier.class); }
         @Bean PayProperties payProperties() {
             PayProperties properties = new PayProperties();
+            properties.setSm4Key(java.util.UUID.randomUUID().toString().replace("-", ""));
             properties.setQueryEnabled(false);
             properties.setNotifyBaseUrl("https://simulation.invalid");
             return properties;

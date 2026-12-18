@@ -2,6 +2,14 @@
 
 更新：2026-12-18。当前执行入口和交易契约见本文，历史实施过程见[归档摘要](archive/completed-work-2026.md)。未完成的部署/验收及产品任务见[实施计划](hair-salon-implementation-plan.md)。
 
+## 抖音普通团购券核销
+
+收银中心 → 抖音团购核销。先选门店再手输数字券码，查验后选一张券，核对门店和套餐后确认。五分钟内使用一次准备结果，多券重新查验。店长或租户管理员可在发起核销一小时内填写原因撤销。台账只记履约，不能作为现金、到账或服务完成凭证。平台结果不明时保留占用，先核对状态及抖音来客，无对应核销流水禁止直接重试。
+
+- 本地演示只给模拟租户湖滨店进程注入环境变量 `SALON_DOUYIN_POI_2133803868671565825_2133803872492576770=DEMO`，重启服务后用 `manager_a` 登录，输入 `880001` 或 `880002`。未绑定门店不发请求，不会自动降级演示。演示券撤销后可再次查验。
+- 真实单店先申请[团购核销](https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/life-service-ability/life.capacity/verify.introduce)，在抖音来客完成应用授权和门店映射。进程环境设置 `SALON_DOUYIN_POI_<租户ID>_<门店ID>` 为数字 POI，`SALON_DOUYIN_ACCESS_TOKEN_<租户ID>` 为应用 client_token，使用独立配置的支付加密密钥。当前需外部供应和更新令牌，禁将真实令牌、密钥写入仓库。
+- 仅针对普通单次数字券。接入流程参考[验券准备](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.prepare)、[验券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.verify)、[查券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.get)、[撤销](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.cancel)。真实商户使用前须在测试应用核验字段及授权范围。未知核销不自动归因，撤销只根据匹配的核销流水确认。
+
 ## 本人工作台验收
 
 本地门店入口 `/login` 选择“我的业绩·模拟美发店”（`work_demo_20261218`），使用 `stylist_a1`，本次凭证只在本机 `hair-salon-service/target/personal/accounts.local.json`。进入“我的业绩”选择 2026-12-18。预置角色通过 `biz:myWork:list` 获取菜单，自定义角色需分配菜单及查看按钮。本人历史仅含当前可见门店。

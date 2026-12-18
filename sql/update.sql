@@ -43,3 +43,72 @@ WHERE r.deleted=0 AND m.deleted=0 AND m.id IN (261,262)
   AND ((r.code='ROOT' AND r.tenant_id=1) OR r.code IN ('TENANT_ADMIN','STORE_MANAGER','STORE_STAFF'))
 ON CONFLICT (role_id,menu_id,type) DO NOTHING;
 COMMIT;
+
+-- 2026-12-18 抖音团购核销。前置为系统表及收银中心菜单20，270至273须空闲或为同名菜单。
+-- 新增独立核销台账及预置角色权限，不写支付、财务或绩效。未配置抖音门店时禁用渠道。
+BEGIN;
+-- PostgreSQL，普通抖音团购券。一次准备只允许消费一张，同券未撤销时禁止重复提交。
+CREATE TABLE IF NOT EXISTS salon_douyin_voucher (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    poi_id varchar(64) NOT NULL,
+    batch_no varchar(40) NOT NULL,
+    certificate_id varchar(100) NOT NULL,
+    title varchar(300) NOT NULL,
+    verify_id varchar(100),
+    status varchar(24) NOT NULL,
+    verified_at timestamp,
+    cancel_reason varchar(200),
+    cancel_by bigint,
+    cancelled_at timestamp,
+    code_cipher text NOT NULL,
+    token_cipher text,
+    create_by bigint NOT NULL,
+    create_time timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_by bigint,
+    update_time timestamp,
+    deleted smallint NOT NULL DEFAULT 0
+);
+COMMENT ON TABLE salon_douyin_voucher IS '抖音团购券核销台账';
+COMMENT ON COLUMN salon_douyin_voucher.id IS '记录ID';
+COMMENT ON COLUMN salon_douyin_voucher.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_douyin_voucher.store_id IS '门店ID';
+COMMENT ON COLUMN salon_douyin_voucher.poi_id IS '抖音门店标识或演示标记';
+COMMENT ON COLUMN salon_douyin_voucher.batch_no IS '验券准备批次';
+COMMENT ON COLUMN salon_douyin_voucher.certificate_id IS '平台券标识';
+COMMENT ON COLUMN salon_douyin_voucher.title IS '套餐名称';
+COMMENT ON COLUMN salon_douyin_voucher.verify_id IS '平台核销流水号';
+COMMENT ON COLUMN salon_douyin_voucher.status IS '核销状态';
+COMMENT ON COLUMN salon_douyin_voucher.verified_at IS '发起核销时间';
+COMMENT ON COLUMN salon_douyin_voucher.cancel_reason IS '撤销原因';
+COMMENT ON COLUMN salon_douyin_voucher.cancel_by IS '撤销人ID';
+COMMENT ON COLUMN salon_douyin_voucher.cancelled_at IS '撤销成功时间';
+COMMENT ON COLUMN salon_douyin_voucher.code_cipher IS '加密保存的平台密文券码';
+COMMENT ON COLUMN salon_douyin_voucher.token_cipher IS '加密保存的验券凭据';
+COMMENT ON COLUMN salon_douyin_voucher.create_by IS '验券人ID';
+COMMENT ON COLUMN salon_douyin_voucher.create_time IS '验券准备时间';
+COMMENT ON COLUMN salon_douyin_voucher.update_by IS '更新人ID';
+COMMENT ON COLUMN salon_douyin_voucher.update_time IS '更新时间';
+COMMENT ON COLUMN salon_douyin_voucher.deleted IS '逻辑删除标记';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_active_cert ON salon_douyin_voucher
+    (tenant_id, (poi_id='DEMO'), certificate_id) WHERE deleted=0 AND status IN ('VERIFYING','UNKNOWN','VERIFIED','CANCELLING','CANCEL_UNKNOWN');
+CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_used_batch ON salon_douyin_voucher(tenant_id,batch_no)
+    WHERE deleted=0 AND status!='PREPARED';
+CREATE INDEX IF NOT EXISTS idx_dy_store_time ON salon_douyin_voucher(tenant_id,store_id,create_time DESC) WHERE deleted=0;
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT v.*,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
+ (270::bigint,20::bigint,'douyinVoucher',1,'douyin','biz/douyin/index','0,20','{"title":"抖音团购核销","icon":"ticket","rank":3,"showLink":true}',NULL),
+ (271,270,'douyinList',4,NULL,NULL,'0,20,270','{"title":"查看核销台账"}','biz:douyin:list'),
+ (272,270,'douyinVerify',4,NULL,NULL,'0,20,270','{"title":"验券与核销"}','biz:douyin:verify'),
+ (273,270,'douyinCancel',4,NULL,NULL,'0,20,270','{"title":"撤销核销"}','biz:douyin:cancel')
+) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id AND m.name=v.name AND m.deleted=0);
+
+INSERT INTO sys_role_menu(role_id,menu_id,type)
+SELECT r.id,m.id,1 FROM sys_role r CROSS JOIN sys_menu m
+WHERE r.deleted=0 AND m.deleted=0 AND m.id IN (20,270,271,272,273)
+ AND ((r.code='ROOT' AND r.tenant_id=1) OR r.code IN ('TENANT_ADMIN','STORE_MANAGER')
+   OR (r.code='STORE_STAFF' AND m.id!=273))
+ON CONFLICT (role_id,menu_id,type) DO NOTHING;
+COMMIT;

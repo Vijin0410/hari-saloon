@@ -1,0 +1,180 @@
+package com.wangjin.salon.service.service.impl;
+
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.wangjin.common.exception.BizException;
+import com.wangjin.common.security.util.SecurityUtils;
+import com.wangjin.salon.service.converter.DouyinVoucherConverter;
+import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper;
+import com.wangjin.salon.service.mapper.SalonStoreMapper;
+import com.wangjin.salon.service.model.entity.SalonDouyinVoucher;
+import com.wangjin.salon.service.model.form.DouyinPrepareForm;
+import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
+import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
+import com.wangjin.salon.service.service.DouyinVoucherService;
+import com.wangjin.salon.service.service.SalonStorePermissionService;
+import com.wangjin.salon.service.util.Sm4Cipher;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.*;
+
+@Service
+@RequiredArgsConstructor
+public class DouyinVoucherServiceImpl implements DouyinVoucherService {
+    private final SalonDouyinVoucherMapper mapper;
+    private final SalonStoreMapper stores;
+    private final SalonStorePermissionService permission;
+    private final DouyinVoucherClient client;
+    private final DouyinVoucherConverter converter;
+    private final Sm4Cipher cipher;
+    private final TransactionTemplate transactions;
+
+    private static LocalDateTime now() {
+        return LocalDateTime.now(ZoneId.of("Asia/Shanghai"));
+    }
+
+    private Long tenant() {
+        if (SecurityUtils.getUserId() == null || SecurityUtils.getTenantId() == null)
+            throw new BizException("请先登录并选择租户");
+        return SecurityUtils.getTenantId();
+    }
+
+    private void access(Long storeId) {
+        var store = stores.selectById(storeId);
+        if (store == null || !tenant().equals(store.getTenantId()) || !permission.canAccessStore(storeId))
+            throw new BizException("无权操作该门店");
+    }
+
+    @Override
+    public Page<DouyinVoucherVO> page(DouyinVoucherQuery q) {
+        access(q.getStoreId());
+        var page = mapper.selectPage(new Page<>(q.getPageNum(), q.getPageSize()),
+                Wrappers.<SalonDouyinVoucher>lambdaQuery()
+                        .eq(SalonDouyinVoucher::getTenantId, tenant())
+                        .eq(SalonDouyinVoucher::getStoreId, q.getStoreId())
+                        .ne(SalonDouyinVoucher::getStatus, "PREPARED")
+                        .orderByDesc(SalonDouyinVoucher::getVerifiedAt, SalonDouyinVoucher::getId));
+        Page<DouyinVoucherVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        result.setRecords(page.getRecords().stream().map(converter::toVO).toList());
+        return result;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NEVER)
+    public List<DouyinVoucherVO> prepare(DouyinPrepareForm form) {
+        access(form.getStoreId());
+        String poi = client.poi(tenant(), form.getStoreId());
+        var preparation = client.prepare(tenant(), poi, form.getCode());
+        String batch = UUID.randomUUID().toString();
+        return transactions.execute(tx -> {
+            List<DouyinVoucherVO> tickets = new ArrayList<>();
+            for (var ticket : preparation.tickets()) {
+                SalonDouyinVoucher row = new SalonDouyinVoucher();
+                row.setTenantId(tenant());
+                row.setStoreId(form.getStoreId());
+                row.setPoiId(poi);
+                row.setBatchNo(batch);
+                row.setCertificateId(ticket.id());
+                row.setTitle(ticket.title());
+                row.setCodeCipher(cipher.encrypt(ticket.encryptedCode()));
+                row.setTokenCipher(cipher.encrypt(preparation.token()));
+                row.setStatus("PREPARED");
+                row.setCreateTime(now());
+                row.setCreateBy(SecurityUtils.getUserId());
+                mapper.insert(row);
+                tickets.add(converter.toVO(row));
+            }
+            return tickets;
+        });
+    }
+
+    private SalonDouyinVoucher load(Long id) {
+        var row = mapper.selectById(id);
+        if (row == null || !tenant().equals(row.getTenantId())) throw new BizException("记录不存在");
+        access(row.getStoreId());
+        if (!row.getPoiId().equals(client.poi(tenant(), row.getStoreId())))
+            throw new BizException("门店绑定已变更，请核对原渠道");
+        return row;
+    }
+
+    // 单句条件更新先占用，释放连接后再调平台。超时、进程中断均保留占用，不重发。
+    private void claim(SalonDouyinVoucher row, String state, String reason) {
+        var update = Wrappers.<SalonDouyinVoucher>lambdaUpdate()
+                .eq(SalonDouyinVoucher::getTenantId, tenant())
+                .eq(SalonDouyinVoucher::getId, row.getId())
+                .eq(SalonDouyinVoucher::getStatus, row.getStatus())
+                .set(SalonDouyinVoucher::getStatus, state);
+        if (reason == null) update.set(SalonDouyinVoucher::getVerifiedAt, now());
+        else update.set(SalonDouyinVoucher::getCancelReason, reason)
+                .set(SalonDouyinVoucher::getCancelBy, SecurityUtils.getUserId());
+        try {
+            if (mapper.update(null, update) != 1) throw new BizException("记录已变更，请刷新台账");
+        } catch (DuplicateKeyException duplicate) {
+            throw new BizException("券码或验券批次已提交，请核对台账");
+        }
+        row.setStatus(state);
+    }
+
+    private DouyinVoucherVO finish(SalonDouyinVoucher row, DouyinVoucherClient.Outcome outcome) {
+        var update = Wrappers.<SalonDouyinVoucher>lambdaUpdate()
+                .eq(SalonDouyinVoucher::getTenantId, tenant())
+                .eq(SalonDouyinVoucher::getId, row.getId())
+                .eq(SalonDouyinVoucher::getStatus, row.getStatus())
+                .set(SalonDouyinVoucher::getStatus, outcome.status())
+                .set(SalonDouyinVoucher::getTokenCipher, null)
+                .set(outcome.verifyId()!=null, SalonDouyinVoucher::getVerifyId, outcome.verifyId())
+                .set("CANCELLED".equals(outcome.status()), SalonDouyinVoucher::getCancelledAt, now());
+        if (mapper.update(null, update) != 1) throw new BizException("核销状态已变更，请刷新台账");
+        return converter.toVO(load(row.getId()));
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NEVER)
+    public DouyinVoucherVO verify(Long id) {
+        var row = load(id);
+        if (!row.getCreateBy().equals(SecurityUtils.getUserId())) throw new BizException("请本人重新验券");
+        if ("VERIFIED".equals(row.getStatus())) return converter.toVO(row);
+        if (!"PREPARED".equals(row.getStatus()) || !row.getCreateTime().plusMinutes(5).isAfter(now()))
+            throw new BizException("当前记录不可核销，请刷新台账或重新验券");
+        claim(row, "VERIFYING", null);
+        DouyinVoucherClient.Outcome result;
+        try {
+            result = client.verify(row);
+        } catch (RuntimeException e) {
+            result = new DouyinVoucherClient.Outcome("UNKNOWN", null);
+        }
+        return finish(row, result);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.NEVER)
+    public DouyinVoucherVO cancel(Long id, String reason) {
+        var row = load(id);
+        if ("CANCELLED".equals(row.getStatus())) return converter.toVO(row);
+        if (!"VERIFIED".equals(row.getStatus()) || !row.getVerifiedAt().plusHours(1).isAfter(now()))
+            throw new BizException("仅支持撤销一小时内核销成功的券");
+        claim(row, "CANCELLING", reason);
+        String state = "CANCELLED";
+        try {
+            client.cancel(row);
+        } catch (RuntimeException e) {
+            state = "CANCEL_UNKNOWN";
+        }
+        return finish(row, new DouyinVoucherClient.Outcome(state, row.getVerifyId()));
+    }
+
+    @Override
+    public DouyinVoucherVO check(Long id) {
+        var row = load(id);
+        if (!Set.of("VERIFYING","UNKNOWN","CANCELLING","CANCEL_UNKNOWN").contains(row.getStatus()))
+            throw new BizException("仅允许核对待确认记录");
+        return finish(row, client.check(row));
+    }
+}

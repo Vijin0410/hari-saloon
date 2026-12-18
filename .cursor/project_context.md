@@ -2,6 +2,8 @@
 
 ## 最近更新（2026-12-18）
 
+- `/trade/douyin` 收银中心抖音核销。接口前缀 `/api/v1/douyin-vouchers`，GET /page 用 biz:douyin:list，POST /prepare、/{id}/verify、/{id}/check 用 biz:douyin:verify，POST /{id}/cancel 用 biz:douyin:cancel。独立核销台账按租户、门店隔离。配置和演示见 docs/business-verification.md。
+
 - 本人工作台 `/my-work`，菜单 261、按钮 262、`biz:myWork:list`。GET `/api/v1/my-work/report` 接收 startDate/endDate（含首尾，最多366天）、sourceType（仅筛明细）、pageNum/pageSize（最多100）。`CommissionService.myWork` 强制当前租户、本人、可见门店，管理角色也不例外。工作量来自成交行，提成来自当期台账，口径见 docs/business-verification.md。
 
 ## 会员更新与绩效报表（2026-12-07）

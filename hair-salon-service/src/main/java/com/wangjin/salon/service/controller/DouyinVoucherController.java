@@ -1,0 +1,60 @@
+package com.wangjin.salon.service.controller;
+
+import com.wangjin.common.result.PageResult;
+import com.wangjin.common.result.Result;
+import com.wangjin.salon.service.model.form.DouyinCancelForm;
+import com.wangjin.salon.service.model.form.DouyinPrepareForm;
+import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
+import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
+import com.wangjin.salon.service.service.DouyinVoucherService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+import java.util.List;
+
+@Tag(name = "抖音团购核销")
+@RestController
+@RequestMapping("/api/v1/douyin-vouchers")
+@RequiredArgsConstructor
+public class DouyinVoucherController {
+    private final DouyinVoucherService service;
+
+    @GetMapping("/page")
+    @Operation(summary = "门店核销台账")
+    @PreAuthorize("hasAuthority('biz:douyin:list')")
+    public PageResult<DouyinVoucherVO> page(@Valid DouyinVoucherQuery query) {
+        var page = service.page(query);
+        return PageResult.success(page.getRecords(), page.getTotal());
+    }
+
+    @PostMapping("/prepare")
+    @Operation(summary = "查询门店可用的普通团购券")
+    @PreAuthorize("hasAuthority('biz:douyin:verify')")
+    public Result<List<DouyinVoucherVO>> prepare(@Valid @RequestBody DouyinPrepareForm form) {
+        return Result.success(service.prepare(form));
+    }
+
+    @PostMapping("/{id}/verify")
+    @Operation(summary = "确认核销一张券")
+    @PreAuthorize("hasAuthority('biz:douyin:verify')")
+    public Result<DouyinVoucherVO> verify(@PathVariable Long id) {
+        return Result.success(service.verify(id));
+    }
+
+    @PostMapping("/{id}/cancel")
+    @Operation(summary = "撤销误核销")
+    @PreAuthorize("hasAuthority('biz:douyin:cancel')")
+    public Result<DouyinVoucherVO> cancel(@PathVariable Long id, @Valid @RequestBody DouyinCancelForm form) {
+        return Result.success(service.cancel(id, form.getReason().trim()));
+    }
+
+    @PostMapping("/{id}/check")
+    @Operation(summary = "查询并核对不确定的核销结果")
+    @PreAuthorize("hasAuthority('biz:douyin:verify')")
+    public Result<DouyinVoucherVO> check(@PathVariable Long id) {
+        return Result.success(service.check(id));
+    }
+}

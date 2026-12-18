@@ -17,8 +17,9 @@ public interface SalonDouyinVoucherMapper extends BaseMapper<SalonDouyinVoucher>
 
     record Scope(Long tenant,Long store,java.time.LocalDate day) {}
     record Bill(String ledger,String certificate,String order,java.math.BigDecimal paid,String status) {}
-    String cursor(@Param("q") Scope scope);
-    void progress(@Param("q") Scope scope,@Param("cursor") String cursor);
+    record Progress(String pageCursor,java.time.LocalDateTime updatedAt) {}
+    Progress cursor(@Param("q") Scope scope);
+    int progress(@Param("q") Scope scope,@Param("cursor") String cursor,@Param("version") java.time.LocalDateTime version);
     void bills(@Param("q") Scope scope,@Param("rows") java.util.List<Bill> rows);
     // 两个子查询均显式限定服务端租户与门店，避免拦截器将全连接改为单侧过滤。
     @com.baomidou.mybatisplus.annotation.InterceptorIgnore(tenantLine="true")

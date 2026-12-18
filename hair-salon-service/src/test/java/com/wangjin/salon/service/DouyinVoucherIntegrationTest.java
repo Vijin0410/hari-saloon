@@ -152,6 +152,12 @@ public class DouyinVoucherIntegrationTest {
                     assertEquals(1,db.queryForObject("SELECT count(*) FROM salon_dy_ledger",Integer.class).intValue());
                     db.update("INSERT INTO salon_dy_ledger VALUES(1,1,?,'orphan','missing','absent',1,'DEMO',now())",period.getStartDate());
                     assertEquals(2,service.sync(sync).getRecords().size());
+                    var ledgerMapper=context.getBean(com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.class);
+                    var scope=new com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Scope(1L,1L,period.getStartDate());
+                    var snapshot=ledgerMapper.cursor(scope);
+                    assertEquals(1,ledgerMapper.progress(scope,"next",snapshot.updatedAt()));
+                    assertEquals(0,ledgerMapper.progress(scope,"old",snapshot.updatedAt()));
+                    assertEquals("next",ledgerMapper.cursor(scope).pageCursor());
                     bill.setVersion(1); bill.setReason("账单修订"); bill.setSettledFee(new BigDecimal("3"));
                     bill.setSettledNet(new BigDecimal("49"));
                     service.settle(sale.getId(),bill);

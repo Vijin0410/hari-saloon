@@ -22,13 +22,15 @@
         INSERT INTO salon_douyin_plan(id,tenant_id,store_id,poi_id,product_id,sku_id,items_json,create_by)
         VALUES(#{plan.id},#{v.tenantId},#{v.storeId},#{v.poiId},#{v.productId},#{v.skuId},#{plan.itemsJson},#{user})
     </insert>
-    <select id="cursor" resultType="string">
-        SELECT page_cursor FROM salon_dy_sync WHERE tenant_id=#{q.tenant} AND store_id=#{q.store} AND bill_date=#{q.day}
+    <select id="cursor" resultType="com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper$Progress">
+        SELECT page_cursor,updated_at FROM salon_dy_sync WHERE tenant_id=#{q.tenant} AND store_id=#{q.store} AND bill_date=#{q.day}
     </select>
     <insert id="progress">
         INSERT INTO salon_dy_sync(tenant_id,store_id,bill_date,page_cursor,updated_at)
         VALUES(#{q.tenant},#{q.store},#{q.day},#{cursor},now())
-        ON CONFLICT(tenant_id,store_id,bill_date) DO UPDATE SET page_cursor=excluded.page_cursor,updated_at=now()
+        ON CONFLICT(tenant_id,store_id,bill_date) DO UPDATE SET page_cursor=excluded.page_cursor,
+            updated_at=greatest(clock_timestamp(),salon_dy_sync.updated_at+interval '1 microsecond')
+        WHERE salon_dy_sync.updated_at=#{version}
     </insert>
     <insert id="bills">
         INSERT INTO salon_dy_ledger(tenant_id,store_id,bill_date,ledger_id,certificate_id,platform_order,paid,status,updated_at)

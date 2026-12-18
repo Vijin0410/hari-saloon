@@ -308,7 +308,8 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     private DouyinSyncVO pull(Scope q,boolean interactive) {
         String poi=client.poi(q.tenant(),q.store());
         var result=new DouyinSyncVO();
-        String previous=mapper.cursor(q);
+        var progress=mapper.cursor(q);
+        String previous=progress==null?null:progress.pageCursor();
         List<Bill> bills=new ArrayList<>();
         String next="0";
         if ("DEMO".equals(poi)) {
@@ -341,8 +342,9 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
         }
         String cursor=next;
         transactions.executeWithoutResult(tx->{
+            if (mapper.progress(q,cursor,progress==null?null:progress.updatedAt())!=1)
+                throw new BizException("账单进度已更新，请重新同步");
             if (!bills.isEmpty()) mapper.bills(q,bills);
-            mapper.progress(q,cursor);
         });
         result.setMessage(("DEMO".equals(poi)?"本地演示 · ":"")+"本页同步 "+bills.size()+" 条"+(result.isMore()?"，请继续拉取":"，仅作核对"));
         if (interactive) result.setRecords(mapper.compare(q));

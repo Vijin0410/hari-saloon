@@ -31,6 +31,7 @@ const GoodsPage = lazy(() => import('@/pages/GoodsPage').then((module) => ({ def
 const RechargeActivityPage = lazy(() =>
   import('@/pages/RechargeActivityPage').then((module) => ({ default: module.RechargeActivityPage })),
 );
+const MonthCostPage = lazy(() => import('@/pages/MonthCostPage').then((module) => ({ default: module.MonthCostPage })));
 const AgendaPage = lazy(() => import('@/pages/AgendaPage').then((module) => ({ default: module.AgendaPage })));
 const DouyinPage = lazy(() => import('@/pages/DouyinPage').then((module) => ({ default: module.DouyinPage })));
 const MyWorkPage = lazy(() => import('@/pages/MyWorkPage').then((module) => ({ default: module.MyWorkPage })));
@@ -234,6 +235,7 @@ export const router = createBrowserRouter([
             ),
           },
           { path: 'forbidden', element: <ForbiddenPage /> },
+          { path: 'finance/month-cost', element: <PermissionRoute permission="biz:cost:list"><MonthCostPage /></PermissionRoute> },
           { path: 'trade/agenda', element: <PermissionRoute permission="biz:agenda:list"><AgendaPage /></PermissionRoute> },
           { path: 'trade/douyin', element: <PermissionRoute permission="biz:douyin:list"><DouyinPage /></PermissionRoute> },
           { path: 'my-work', element: <PermissionRoute permission="biz:myWork:list"><MyWorkPage /></PermissionRoute> },

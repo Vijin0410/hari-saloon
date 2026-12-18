@@ -1,0 +1,400 @@
+import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { costApi as api } from '@/shared/api/modules/costApi';
+import { storeApi } from '@/shared/api/modules/systemApi';
+import { useAuthStore } from '@/store/useAuthStore';
+import type { StoreOption } from '@/features/system/model/systemTypes';
+import { costSchema, types, type Report, type Cost } from '@/features/cost/model/costSchemas';
+import { formatCurrency as money } from '@/shared/lib/format';
+import { Input } from '@/shared/ui/Input';
+import { Field } from '@/shared/ui/Field';
+import { Button } from '@/shared/ui/Button';
+import { Select } from '@/shared/ui/Select';
+import { Table } from '@/shared/ui/Table';
+import { Drawer } from '@/shared/ui/Drawer';
+import { Badge } from '@/shared/ui/Badge';
+import { Card } from '@/shared/ui/Card';
+import { PageLoading } from '@/shared/ui/PageLoading';
+import { StatCard } from '@/shared/ui/StatCard';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
+
+const month = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
+  .format(new Date())
+  .slice(0, 7);
+export function MonthCostPage() {
+  const [stores, setStores] = useState<StoreOption[]>([]);
+  const [store, setStore] = useState('');
+  const [period, setPeriod] = useState(month);
+  const [data, setData] = useState<Report>();
+  const [error, setError] = useState('');
+  const [version, refresh] = useState(0);
+  const [edit, setEdit] = useState<{ row?: Cost }>();
+  const [target, setTarget] = useState<{ id: string; action: 'paid' | 'void'; label: string }>();
+  const [busy, setBusy] = useState(false);
+  const can = useAuthStore((s) => s.hasPermission('biz:cost:manage'));
+  useEffect(() => {
+    let live = true;
+    storeApi
+      .options()
+      .then((list) => {
+        if (live) {
+          setStores(list);
+          setStore(String(list[0]?.value ?? ''));
+          if (!list.length) setError('暂无可用门店');
+        }
+      })
+      .catch((e) => {
+        if (live) setError(e.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!store || !period) return;
+    let live = true;
+    api
+      .report(store, period)
+      .then((d) => {
+        if (live) {
+          setData(d);
+          setError('');
+        }
+      })
+      .catch((e) => {
+        if (live) setError(e.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [store, period, version]);
+  function reload() {
+    setData(undefined);
+    setError('');
+    refresh((n) => n + 1);
+  }
+  function actions(row: Cost) {
+    const id = row.id;
+    if (!can || row.paidAt) return '暂无';
+    if (!id)
+      return row.staffId ? (
+        <Button size="sm" variant="soft" onClick={() => setEdit({ row })}>
+          登记工资
+        </Button>
+      ) : (
+        '待补归属'
+      );
+    return (
+      <div className="flex gap-1">
+        {row.staffId && period < month && Number(row.pending) === 0 && (
+          <Button
+            size="sm"
+            onClick={() =>
+              setTarget({ id, action: 'paid', label: row.staffName + ' · ' + money(row.net) })
+            }
+          >
+            登记发放
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => setTarget({ id, action: 'void', label: row.evidence ?? '' })}
+        >
+          作废
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">工资与成本</h1>
+          <p className="text-sm text-zinc-500 dark:text-zinc-400">
+            按归属月核算 · 本月收入截至今天
+          </p>
+        </div>
+        {can && (
+          <Button disabled={!data} onClick={() => setEdit({})}>
+            登记费用
+          </Button>
+        )}
+      </div>
+      <Card>
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="门店">
+            <Select
+              value={store}
+              onChange={(e) => {
+                setStore(e.target.value);
+                reload();
+              }}
+            >
+              {stores.map((s) => (
+                <option key={s.value} value={s.value}>
+                  {s.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="归属月份">
+            <Input
+              type="month"
+              value={period}
+              max={month}
+              onChange={(e) => {
+                setPeriod(e.target.value);
+                reload();
+              }}
+            />
+          </Field>
+          <Button variant="secondary" onClick={reload}>
+            刷新
+          </Button>
+        </div>
+      </Card>
+      {error && (
+        <p role="alert" className="text-rose-500">
+          {error}
+        </p>
+      )}
+      {!period ? (
+        <p>请选择月份</p>
+      ) : !data ? (
+        !error && <PageLoading />
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="已确认净收入"
+              value={money(data.revenue)}
+              hint={'待确认 ' + money(data.pending)}
+            />
+            <StatCard
+              label="员工成本"
+              value={money(data.salaries)}
+              hint={data.missing + ' 人未登记，仅含已定价提成'}
+            />
+            <StatCard label="其他经营成本" value={money(data.expenses)} hint="以已录入凭据为准" />
+            <StatCard
+              label="管理利润 · 暂估"
+              value={money(data.estimatedProfit)}
+              hint="净收入减员工与其他成本"
+              tone="accent"
+            />
+          </div>
+          <Card title="员工工资" extra={<Badge tone="warning">未月结提成暂估</Badge>}>
+            <Table<Cost>
+              data={data.rows.filter((r) => r.category === 'SALARY')}
+              rowKey={(r) => r.staffId ?? 'missing'}
+              columns={[
+                {
+                  title: '员工 / 凭据',
+                  render: (r) => (
+                    <>
+                      {r.staffName}
+                      <div className="text-xs text-zinc-500">{r.evidence ?? '未登记'}</div>
+                    </>
+                  ),
+                },
+                {
+                  title: '底薪 / 保底',
+                  render: (r) => (r.id ? money(r.amount) + ' / ' + money(r.guarantee) : '暂无'),
+                },
+                {
+                  title: '提成',
+                  render: (r) => (
+                    <>
+                      {money(r.paidCommission ?? r.commission)}
+                      <div>
+                        {Number(r.pending) > 0
+                          ? r.pending + ' 条未月结'
+                          : r.paidAt && Number(r.commission) !== Number(r.paidCommission)
+                            ? '后续变更待核对'
+                            : ''}
+                      </div>
+                    </>
+                  ),
+                },
+                {
+                  title: '补贴 / 代扣',
+                  render: (r) => (r.id ? money(r.bonus) + ' / ' + money(r.deduction) : '暂无'),
+                },
+                {
+                  title: '应发 / 雇主额外成本',
+                  render: (r) => (r.id ? money(r.gross) + ' / ' + money(r.employer) : '暂无'),
+                },
+                { title: '实发', render: (r) => (r.id ? <strong>{money(r.net)}</strong> : '暂无') },
+                {
+                  title: '状态',
+                  render: (r) => (r.paidAt ? '已登记发放' : r.id ? '待发放' : '待登记'),
+                },
+                { title: '操作', render: actions },
+              ]}
+            />
+            <p className="mt-3 text-xs text-zinc-500">
+              底薪加提成与保底取高，再加补贴。实发扣除代扣，雇主成本按应发加额外成本计算。跨店员工按门店登记分摊份额。
+            </p>
+          </Card>
+          <Card title="费用凭据">
+            <Table<Cost>
+              rowKey={(r) => r.id ?? ''}
+              data={data.rows.filter((r) => r.category !== 'SALARY')}
+              columns={[
+                { title: '类别', render: (r) => types[r.category] },
+                { title: '凭据', render: (r) => r.evidence },
+                { title: '金额', render: (r) => money(r.amount) },
+                { title: '操作', render: actions },
+              ]}
+            />
+            <p className="mt-3 text-xs text-zinc-500">
+              商品、耗材按当期实际消耗录入。净收入已扣渠道手续费，勿重复登记。尚未覆盖的成本会影响利润估算。
+            </p>
+          </Card>
+        </>
+      )}
+      {edit && (
+        <CostForm
+          store={store}
+          period={period}
+          row={edit.row}
+          close={() => setEdit(undefined)}
+          saved={() => {
+            setEdit(undefined);
+            reload();
+          }}
+        />
+      )}
+      <ConfirmDialog
+        open={!!target}
+        title={target?.action === 'paid' ? '确认已线下发放工资' : '确认作废原凭据'}
+        description={
+          target?.label +
+          ' · ' +
+          (target?.action === 'paid' ? '登记后锁定，不发起转账。' : '作废后可重新登记。')
+        }
+        confirmLabel="确认"
+        loading={busy}
+        onCancel={() => {
+          if (!busy) setTarget(undefined);
+        }}
+        onConfirm={async () => {
+          if (!target) return;
+          setBusy(true);
+          try {
+            await api.mark(store, period, target.id, target.action);
+            reload();
+          } catch (e) {
+            setError(e instanceof Error ? e.message : '登记失败');
+          } finally {
+            setBusy(false);
+            setTarget(undefined);
+          }
+        }}
+      />
+    </div>
+  );
+}
+function CostForm({
+  row,
+  store,
+  period,
+  close,
+  saved,
+}: {
+  row?: Cost;
+  store: string;
+  period: string;
+  close: () => void;
+  saved: () => void;
+}) {
+  const [error, setError] = useState('');
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<import("zod").infer<typeof costSchema>>({
+    resolver: zodResolver(costSchema),
+    defaultValues: {
+      category: row ? 'SALARY' : 'RENT',
+      amount: '',
+      guarantee: '0',
+      bonus: '0',
+      deduction: '0',
+      employer: '0',
+      evidence: '',
+    },
+  });
+  return (
+    <Drawer
+      open
+      title={row ? '登记工资 · ' + row.staffName : '登记费用'}
+      description={period}
+      onClose={() => {
+        if (!isSubmitting) close();
+      }}
+    >
+      <form
+        className="space-y-4"
+        onSubmit={handleSubmit(async (v) => {
+          try {
+            await api.add(store, period, { ...v, staffId: row?.staffId });
+            saved();
+          } catch (e) {
+            setError(e instanceof Error ? e.message : '保存失败');
+          }
+        })}
+      >
+        {!row && (
+          <Field label="费用类别" error={errors.category?.message}>
+            <Select invalid={!!errors.category} {...register('category')}>
+              {Object.entries(types)
+                .filter(([k]) => k !== 'SALARY')
+                .map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
+            </Select>
+          </Field>
+        )}
+        <Field label="凭据编号" error={errors.evidence?.message}>
+          <Input maxLength={100} invalid={!!errors.evidence} {...register('evidence')} />
+        </Field>
+        {(['amount', 'guarantee', 'bonus', 'deduction', 'employer'] as const)
+          .filter((k) => row || k === 'amount')
+          .map((k, index) => (
+            <Field
+              key={k}
+              label={
+                row
+                  ? ['月度底薪', '保底金额', '奖金与补贴', '代扣', '雇主额外成本'][index]
+                  : '本月费用'
+              }
+              error={errors[k]?.message}
+            >
+              <Input
+                type="text"
+                inputMode="decimal"
+                invalid={!!errors[k]}
+                {...register(k)}
+                onInput={(e) => {
+                  e.currentTarget.value = e.currentTarget.value.replace(/[^0-9.]/g, '');
+                }}
+              />
+            </Field>
+          ))}
+        {error && (
+          <p role="alert" className="text-rose-500">
+            {error}
+          </p>
+        )}
+        <Button type="submit" loading={isSubmitting}>
+          保存凭据
+        </Button>
+      </form>
+    </Drawer>
+  );
+}

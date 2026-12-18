@@ -356,3 +356,62 @@ COMMENT ON COLUMN salon_douyin_voucher.order_no IS '关联消费或充值订单�
 COMMENT ON COLUMN salon_recharge_order.gift_source IS '赠送来源（1活动 2等级 3无赠送 4团购约定）';
 COMMENT ON COLUMN salon_recharge_order.pay_method IS '支付方式（1现金 2微信 3支付宝 4银行卡 8其他 9抖音团购）';
 COMMIT;
+
+-- 2026-12-18 工资与成本。前置为经营财务菜单210及提成台账，仅管理员默认授权。
+BEGIN;
+CREATE TABLE IF NOT EXISTS salon_month_cost (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    period varchar(7) NOT NULL,
+    staff_id bigint,
+    category varchar(20) NOT NULL,
+    amount numeric(12,2) NOT NULL,
+    guarantee numeric(12,2) NOT NULL,
+    bonus numeric(12,2) NOT NULL,
+    deduction numeric(12,2) NOT NULL,
+    employer numeric(12,2) NOT NULL,
+    evidence varchar(100) NOT NULL,
+    create_by bigint NOT NULL,
+    create_time timestamp DEFAULT now(),
+    void_by bigint,
+    void_at timestamp,
+    paid_at timestamp,
+    paid_by bigint,
+    paid_commission numeric(12,2)
+);
+COMMENT ON TABLE salon_month_cost IS '门店月度工资与经营成本凭据';
+COMMENT ON COLUMN salon_month_cost.id IS '记录ID';
+COMMENT ON COLUMN salon_month_cost.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_month_cost.store_id IS '归属门店ID';
+COMMENT ON COLUMN salon_month_cost.period IS '归属月份';
+COMMENT ON COLUMN salon_month_cost.staff_id IS '工资归属员工ID';
+COMMENT ON COLUMN salon_month_cost.category IS '成本类别';
+COMMENT ON COLUMN salon_month_cost.amount IS '底薪或成本金额';
+COMMENT ON COLUMN salon_month_cost.guarantee IS '保底金额';
+COMMENT ON COLUMN salon_month_cost.bonus IS '补贴与奖金';
+COMMENT ON COLUMN salon_month_cost.deduction IS '代扣金额';
+COMMENT ON COLUMN salon_month_cost.employer IS '额外雇主成本';
+COMMENT ON COLUMN salon_month_cost.evidence IS '凭据编号';
+COMMENT ON COLUMN salon_month_cost.create_by IS '登记人ID';
+COMMENT ON COLUMN salon_month_cost.create_time IS '登记时间';
+COMMENT ON COLUMN salon_month_cost.void_by IS '作废人ID';
+COMMENT ON COLUMN salon_month_cost.void_at IS '作废时间';
+COMMENT ON COLUMN salon_month_cost.paid_at IS '发放登记时间';
+COMMENT ON COLUMN salon_month_cost.paid_by IS '发放登记人ID';
+COMMENT ON COLUMN salon_month_cost.paid_commission IS '发放时提成快照';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_month_salary ON salon_month_cost(tenant_id,store_id,period,staff_id) WHERE void_at IS NULL AND staff_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uk_month_evidence ON salon_month_cost(tenant_id,store_id,period,evidence) WHERE void_at IS NULL;
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT v.*,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
+ (290::bigint,210::bigint,'monthCost',1,'month-cost','biz/month-cost/index','0,210','{"title":"工资与成本","icon":"wallet","rank":6,"showLink":true}',NULL),
+ (291,290,'monthCostList',4,NULL,NULL,'0,210,290','{"title":"查看月度工资与成本"}','biz:cost:list'),
+ (292,290,'monthCostManage',4,NULL,NULL,'0,210,290','{"title":"管理工资与成本"}','biz:cost:manage')
+) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id AND m.name=v.name AND m.deleted=0);
+INSERT INTO sys_role_menu(role_id,menu_id,type)
+SELECT r.id,m.id,1 FROM sys_role r CROSS JOIN sys_menu m WHERE r.deleted=0 AND m.deleted=0 AND m.id IN (210,290,291,292)
+ AND ((r.code='ROOT' AND r.tenant_id=1) OR r.code='TENANT_ADMIN')
+ON CONFLICT (role_id,menu_id,type) DO NOTHING;
+COMMIT;

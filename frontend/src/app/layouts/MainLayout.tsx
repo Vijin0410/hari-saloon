@@ -1,3 +1,4 @@
+import { CalendarDays } from 'lucide-react';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -78,6 +79,7 @@ const DASHBOARD_NAV: NavLeaf = {
 const frontendPathByPermission: Record<string, string> = {
   'biz:finance:list': '/biz/finance',
   'biz:report:list': '/biz/reports',
+  'biz:agenda:list': '/trade/agenda',
   'biz:douyin:list': '/trade/douyin',
   'biz:myWork:list': '/my-work',
   'biz:commission:list': '/finance/commissions',
@@ -107,6 +109,7 @@ const knownFrontendPaths = new Set<string>(Object.values(frontendPathByPermissio
 const iconByPermission: Record<string, IconType> = {
   'biz:finance:list': Wallet,
   'biz:report:list': ClipboardList,
+  'biz:agenda:list': CalendarDays,
   'biz:douyin:list': Ticket,
   'biz:myWork:list': Scissors,
   'biz:commission:list': Users,

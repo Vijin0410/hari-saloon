@@ -2053,3 +2053,62 @@ CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_statement ON salon_douyin_voucher(tenant
     WHERE deleted=0 AND statement_ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_dy_received ON salon_douyin_voucher(tenant_id,store_id,received_date)
     WHERE deleted=0 AND received_date IS NOT NULL;
+
+-- PostgreSQL 排班与预约。依赖系统用户、门店及菜单20，新增日程、改期通知及角色权限。
+CREATE TABLE IF NOT EXISTS salon_agenda (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    staff_id bigint NOT NULL,
+    work_day date NOT NULL,
+    start_at time NOT NULL,
+    end_at time NOT NULL,
+    kind varchar(12) NOT NULL CHECK(kind IN ('SHIFT','BOOK')),
+    state varchar(12) NOT NULL DEFAULT 'ACTIVE',
+    service_id bigint,
+    guest varchar(40),
+    phone varchar(11),
+    version int NOT NULL DEFAULT 1,
+    create_by bigint NOT NULL,
+    create_time timestamp DEFAULT now(), CHECK(start_at<end_at)
+);
+COMMENT ON TABLE salon_agenda IS '员工班次与服务预约';
+COMMENT ON COLUMN salon_agenda.id IS '日程ID';
+COMMENT ON COLUMN salon_agenda.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_agenda.store_id IS '门店ID';
+COMMENT ON COLUMN salon_agenda.staff_id IS '员工ID';
+COMMENT ON COLUMN salon_agenda.work_day IS '营业日';
+COMMENT ON COLUMN salon_agenda.start_at IS '开始时间';
+COMMENT ON COLUMN salon_agenda.end_at IS '结束时间';
+COMMENT ON COLUMN salon_agenda.kind IS '日程类型';
+COMMENT ON COLUMN salon_agenda.state IS '日程状态';
+COMMENT ON COLUMN salon_agenda.service_id IS '服务项目ID';
+COMMENT ON COLUMN salon_agenda.guest IS '顾客称呼';
+COMMENT ON COLUMN salon_agenda.phone IS '联系手机';
+COMMENT ON COLUMN salon_agenda.version IS '日程版本';
+COMMENT ON COLUMN salon_agenda.create_by IS '登记人ID';
+COMMENT ON COLUMN salon_agenda.create_time IS '登记时间';
+CREATE INDEX IF NOT EXISTS idx_agenda_staff ON salon_agenda(tenant_id,staff_id,work_day,state);
+CREATE INDEX IF NOT EXISTS idx_agenda_store ON salon_agenda(tenant_id,store_id,work_day);
+CREATE TABLE IF NOT EXISTS salon_agenda_notice (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    agenda_id bigint NOT NULL,
+    message varchar(500) NOT NULL,
+    create_by bigint NOT NULL,
+    create_time timestamp DEFAULT now(),
+    notified_by bigint,
+    notified_at timestamp
+);
+COMMENT ON TABLE salon_agenda_notice IS '预约调整与人工通知记录';
+COMMENT ON COLUMN salon_agenda_notice.id IS '通知ID';
+COMMENT ON COLUMN salon_agenda_notice.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_agenda_notice.store_id IS '门店ID';
+COMMENT ON COLUMN salon_agenda_notice.agenda_id IS '预约ID';
+COMMENT ON COLUMN salon_agenda_notice.message IS '调整信息';
+COMMENT ON COLUMN salon_agenda_notice.create_by IS '操作人ID';
+COMMENT ON COLUMN salon_agenda_notice.create_time IS '调整时间';
+COMMENT ON COLUMN salon_agenda_notice.notified_by IS '通知人ID';
+COMMENT ON COLUMN salon_agenda_notice.notified_at IS '实际通知时间';
+CREATE INDEX IF NOT EXISTS idx_agenda_notice ON salon_agenda_notice(tenant_id,store_id,agenda_id) WHERE notified_at IS NULL;

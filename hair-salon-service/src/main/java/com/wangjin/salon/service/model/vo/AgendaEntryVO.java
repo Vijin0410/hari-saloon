@@ -1,0 +1,37 @@
+package com.wangjin.salon.service.model.vo;
+
+import lombok.Data;
+import io.swagger.v3.oas.annotations.media.Schema;
+
+@Data
+@Schema(description = "门店日程")
+public class AgendaEntryVO {
+    @Schema(description = "日程ID")
+    private Long id;
+    @Schema(description = "员工ID")
+    private Long staffId;
+    @Schema(description = "员工姓名")
+    private String staffName;
+    @Schema(description = "营业日")
+    private java.time.LocalDate workDay;
+    @Schema(description = "开始时间")
+    private String startAt;
+    @Schema(description = "结束时间")
+    private String endAt;
+    @Schema(description = "日程类型")
+    private String kind;
+    @Schema(description = "日程状态")
+    private String state;
+    @Schema(description = "服务项目ID")
+    private Long serviceId;
+    @Schema(description = "服务项目")
+    private String serviceName;
+    @Schema(description = "顾客称呼")
+    private String guest;
+    @Schema(description = "联系手机")
+    private String phone;
+    @Schema(description = "日程版本")
+    private Integer version;
+    @Schema(description = "调整通知")
+    private String message;
+}

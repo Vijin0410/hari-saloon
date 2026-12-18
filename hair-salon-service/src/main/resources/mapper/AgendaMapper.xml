@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wangjin.salon.service.mapper.AgendaMapper">
+    <!-- PostgreSQL，所有查询同时限定登录租户。跨店排班冲突只返回数量。 -->
+    <sql id="entries">
+        SELECT a.id,a.staff_id,coalesce(u.nickname,u.username) staff_name,a.work_day,
+          to_char(a.start_at,'HH24:MI') start_at,to_char(a.end_at,'HH24:MI') end_at,
+          a.kind,a.state,a.service_id,s.name service_name,a.guest,a.phone,a.version
+        FROM salon_agenda a LEFT JOIN sys_user u ON u.tenant_id=a.tenant_id AND u.id=a.staff_id
+        LEFT JOIN salon_service s ON s.tenant_id=a.tenant_id AND s.id=a.service_id
+        WHERE a.tenant_id=#{t} AND a.store_id=#{store}
+    </sql>
+    <select id="day" resultType="com.wangjin.salon.service.model.vo.AgendaEntryVO">
+        <include refid="entries"/> AND a.work_day=#{day} AND a.state!='REMOVED' ORDER BY a.start_at,a.id
+    </select>
+    <select id="entry" resultType="com.wangjin.salon.service.model.vo.AgendaEntryVO">
+        <include refid="entries"/> AND a.id=#{id}
+    </select>
+    <select id="notices" resultType="com.wangjin.salon.service.model.vo.AgendaEntryVO">
+        SELECT n.id,n.message,a.guest,a.phone,a.staff_id FROM salon_agenda_notice n
+        JOIN salon_agenda a ON a.tenant_id=n.tenant_id AND a.store_id=n.store_id AND a.id=n.agenda_id
+        WHERE n.tenant_id=#{t} AND n.store_id=#{store} AND n.notified_at IS NULL ORDER BY n.id LIMIT 100
+    </select>
+    <select id="staff" resultType="com.wangjin.salon.service.model.vo.AgendaOptionVO">
+        SELECT DISTINCT u.id,coalesce(u.nickname,u.username) name FROM sys_user u
+        JOIN salon_store_user su ON su.user_id=u.id AND su.tenant_id=u.tenant_id AND su.deleted=0
+        WHERE u.tenant_id=#{t} AND su.store_id=#{store} AND u.deleted=0 AND u.status=1 ORDER BY name
+    </select>
+    <select id="services" resultType="com.wangjin.salon.service.model.vo.AgendaOptionVO">
+        SELECT id,name,duration FROM salon_service WHERE tenant_id=#{t} AND deleted=0 AND status=1 AND duration BETWEEN 1 AND 720 ORDER BY sort,id
+    </select>
+    <select id="lockStaff" resultType="long">
+        SELECT id FROM sys_user WHERE tenant_id=#{t} AND id=#{staff} FOR UPDATE
+    </select>
+    <select id="conflicts" resultType="int">
+        SELECT count(*) FROM salon_agenda WHERE tenant_id=#{t} AND staff_id=#{r.staffId} AND work_day=#{r.workDay}
+        AND id!=#{r.id} AND state IN ('ACTIVE','DONE') AND start_at &lt; CAST(#{r.endAt} AS time) AND end_at &gt; CAST(#{r.startAt} AS time)
+        <if test="r.kind=='BOOK'">AND kind='BOOK'</if>
+    </select>
+    <insert id="insert">
+        INSERT INTO salon_agenda(id,tenant_id,store_id,staff_id,work_day,start_at,end_at,kind,service_id,guest,phone,create_by)
+        VALUES(#{r.id},#{t},#{store},#{r.staffId},#{r.workDay},CAST(#{r.startAt} AS time),CAST(#{r.endAt} AS time),
+        #{r.kind},#{r.serviceId},#{r.guest},#{r.phone},#{user})
+    </insert>
+    <update id="change">
+        UPDATE salon_agenda SET work_day=#{r.workDay},start_at=CAST(#{r.startAt} AS time),end_at=CAST(#{r.endAt} AS time),
+        state=#{r.state},version=version+1 WHERE tenant_id=#{t} AND id=#{r.id} AND version=#{r.version} AND state='ACTIVE'
+    </update>
+    <insert id="notifyChange">
+        INSERT INTO salon_agenda_notice(id,tenant_id,store_id,agenda_id,message,create_by) VALUES(#{id},#{t},#{store},#{r.id},#{r.message},#{user})
+    </insert>
+    <update id="contacted">
+        UPDATE salon_agenda_notice SET notified_at=now(),notified_by=#{user} WHERE tenant_id=#{t} AND store_id=#{store}
+          AND id=#{id} AND notified_at IS NULL
+    </update>
+</mapper>

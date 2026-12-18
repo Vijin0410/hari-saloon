@@ -301,3 +301,5 @@
 - 2026-07-29: 强制改密改为 `last_password_change_time`（NULL 始终强制；过期天数默认 0 不启用）
 - 2026-07-29: 租户事务开通；登录 tenantCode；deptId 必填+越权；默认密码可配；salon_store/salon_member + 前端租户/门店/会员页
 - 2026-07-28: user/role/menu 按钮种子 + 三 Controller `@PreAuthorize`；perms 走 JWT authorities
+
+- /trade/agenda 排班与预约。/api/v1/agenda/day 按门店日期及服务返回可约时间；biz:agenda:list、shift、book 分权，班次和预约按员工行加锁。

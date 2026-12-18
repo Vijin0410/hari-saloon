@@ -285,6 +285,62 @@
         FROM events
     </select>
 
+    <!-- 只报可追溯的差异，按原单/行分别展示，不能将本清单金额累计成损失。 -->
+    <select id="issues" resultType="com.wangjin.salon.service.model.vo.FinanceIssueVO">
+        <include refid="ledgerCte"/>, checks AS (
+            SELECT e.tenant_id,e.store_id,e.biz_no,e.event_time,e.id,e.kind,e.amount,
+                   COALESCE(p.received,0) paid,COALESCE(p.balance,0) balance,
+                   e.principal_amount + e.gift_payment_amount allocated
+            FROM events e
+            LEFT JOIN LATERAL (
+                SELECT SUM(v.amount) FILTER (WHERE v.pay_method!=7) received,
+                       SUM(v.amount) FILTER (WHERE v.pay_method=5) balance
+                FROM (
+                    SELECT op.pay_method,op.amount FROM salon_order_payment op
+                    WHERE e.kind='ORDER' AND op.tenant_id=e.tenant_id AND op.order_id=e.id AND op.deleted=0
+                    UNION ALL
+                    SELECT rp.pay_method,rp.amount FROM salon_refund_payment rp
+                    WHERE e.kind='REFUND' AND rp.tenant_id=e.tenant_id AND rp.refund_id=e.id AND rp.deleted=0
+                ) v
+            ) p ON true
+            WHERE e.tenant_id=#{q.tenantId} AND e.kind IN ('ORDER','REFUND','RECHARGE')
+        ), findings AS (
+            SELECT c.store_id,c.biz_no,c.event_time,c.kind||c.id key_id,
+                   'PAYMENT' category,ABS(c.paid-c.amount) amount,'支付明细与单据实收或退款不符' item_name
+            FROM checks c WHERE c.kind!='RECHARGE' AND c.paid!=c.amount
+            UNION ALL
+            SELECT c.store_id,c.biz_no,c.event_time,c.kind||c.id,'BALANCE',ABS(c.balance-c.allocated),
+                   '储值支付与本金、赠送分摊不符'
+            FROM checks c WHERE c.kind!='RECHARGE' AND c.balance!=c.allocated
+            UNION ALL
+            SELECT c.store_id,c.biz_no,c.event_time,c.kind||c.id,'BATCH',c.amount,'充值缺少余额批次'
+            FROM checks c WHERE c.kind='RECHARGE' AND NOT EXISTS (
+                SELECT 1 FROM salon_member_balance_batch b
+                WHERE b.tenant_id=c.tenant_id AND b.recharge_order_id=c.id AND b.deleted=0)
+            UNION ALL
+            SELECT c.store_id,c.biz_no,c.event_time,c.kind||c.id,'ACCRUAL',c.amount,'充值未匹配计提'
+            FROM checks c WHERE c.kind='RECHARGE' AND NOT EXISTS (
+                SELECT 1 FROM salon_commission_record r WHERE r.tenant_id=c.tenant_id AND r.deleted=0
+                    AND r.source_type='RECHARGE' AND r.source_id=c.id AND r.direction='ACCRUAL')
+            UNION ALL
+            SELECT c.store_id,c.biz_no,c.event_time,'ITEM'||i.id,'ACCRUAL',i.subtotal,
+                   i.item_name||CASE WHEN a.face IS NULL THEN ' · 未匹配计提'
+                        WHEN i.commissionable=0 THEN ' · 不计提项目存在台账' ELSE ' · 主助分摊不符' END
+            FROM checks c JOIN salon_order_item i ON i.tenant_id=c.tenant_id AND i.order_id=c.id AND i.deleted=0
+            LEFT JOIN LATERAL (
+                SELECT sum(r.face_amount) face FROM salon_commission_record r
+                WHERE r.tenant_id=c.tenant_id AND r.source_id=c.id AND r.source_item_id=i.id
+                  AND r.source_type IN ('SERVICE','GOODS') AND r.direction='ACCRUAL' AND r.deleted=0
+            ) a ON true
+            WHERE c.kind='ORDER' AND ((COALESCE(i.commissionable,1)=1 AND a.face IS DISTINCT FROM i.subtotal)
+                OR (i.commissionable=0 AND a.face IS NOT NULL))
+        )
+        SELECT f.category||f.key_id issue_key,f.category,f.biz_no,s.name store_name,
+               f.event_time::date business_date,f.amount,f.item_name
+        FROM findings f JOIN salon_store s ON s.id=f.store_id AND s.tenant_id=#{q.tenantId}
+        ORDER BY f.event_time DESC,issue_key
+    </select>
+
     <select id="channels" resultType="com.wangjin.salon.service.model.vo.FinanceChannelVO">
         <include refid="ledgerCte"/>, payments AS (
             SELECT

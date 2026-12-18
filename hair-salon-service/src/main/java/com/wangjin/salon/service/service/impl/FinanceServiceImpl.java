@@ -12,6 +12,7 @@ import com.wangjin.salon.service.model.form.DailySettlementForm;
 import com.wangjin.salon.service.model.query.FinanceQuery;
 import com.wangjin.salon.service.model.vo.DailySettlementVO;
 import com.wangjin.salon.service.model.vo.FinanceLedgerVO;
+import com.wangjin.salon.service.model.vo.FinanceIssueVO;
 import com.wangjin.salon.service.model.vo.FinanceReportVO;
 import com.wangjin.salon.service.model.vo.FinanceStoreOptionVO;
 import com.wangjin.salon.service.service.FinanceService;
@@ -57,6 +58,14 @@ public class FinanceServiceImpl implements FinanceService {
     public FinanceReportVO report(FinanceQuery query) {
         prepareQuery(query);
         return buildReport(query);
+    }
+
+    @Override
+    public Page<FinanceIssueVO> issues(FinanceQuery query) {
+        prepareQuery(query);
+        Page<FinanceIssueVO> page = new Page<>(query.getPageNum(),query.getPageSize());
+        page.setOptimizeCountSql(false);
+        return financeMapper.issues(page, query);
     }
 
     @Override

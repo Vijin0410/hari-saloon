@@ -7,6 +7,7 @@ import com.wangjin.salon.service.model.vo.DailySettlementVO;
 import com.wangjin.salon.service.model.vo.FinanceChannelVO;
 import com.wangjin.salon.service.model.vo.FinanceGroupVO;
 import com.wangjin.salon.service.model.vo.FinanceLedgerVO;
+import com.wangjin.salon.service.model.vo.FinanceIssueVO;
 import com.wangjin.salon.service.model.vo.FinanceSummaryVO;
 import com.wangjin.salon.service.model.vo.FinanceStoreOptionVO;
 import org.apache.ibatis.annotations.Mapper;
@@ -42,6 +43,8 @@ public interface FinanceMapper {
     List<FinanceGroupVO> items(@Param("q") FinanceQuery query, @Param("type") int type);
 
     List<FinanceGroupVO> members(@Param("q") FinanceQuery query);
+
+    Page<FinanceIssueVO> issues(Page<FinanceIssueVO> page, @Param("q") FinanceQuery query);
 
     Page<FinanceLedgerVO> ledger(Page<FinanceLedgerVO> page, @Param("q") FinanceQuery query);
 

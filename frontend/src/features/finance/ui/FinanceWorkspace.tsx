@@ -33,6 +33,7 @@ import { Modal } from '@/shared/ui/Modal';
 import { PageLoading } from '@/shared/ui/PageLoading';
 import { RequestError } from '@/shared/ui/RequestError';
 import { formatCurrency } from '@/shared/lib/format';
+import { FinanceIssues } from './FinanceIssues';
 import { ReportPanels } from './ReportPanels';
 import { SettlementDialog } from './SettlementDialog';
 import { ReconciliationPanel } from './ReconciliationPanel';
@@ -364,6 +365,9 @@ export function FinanceWorkspace({ mode }: { mode: 'finance' | 'reports' }) {
         <RequestError message={error} onRetry={reload} />
       ) : report ? (
         <>
+          {mode === 'finance' && (filter.isRoot || hasPermission('biz:finance:list')) && (
+            <FinanceIssues query={query} />
+          )}
           <ReportPanels report={report} rankings={mode === 'reports'} />
           {hasPermission('biz:finance:export') ? (
             <Button

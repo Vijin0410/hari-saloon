@@ -5,6 +5,7 @@ import com.wangjin.salon.service.model.form.DailySettlementForm;
 import com.wangjin.salon.service.model.query.FinanceQuery;
 import com.wangjin.salon.service.model.vo.DailySettlementVO;
 import com.wangjin.salon.service.model.vo.FinanceLedgerVO;
+import com.wangjin.salon.service.model.vo.FinanceIssueVO;
 import com.wangjin.salon.service.model.vo.FinanceReportVO;
 import com.wangjin.salon.service.model.vo.FinanceStoreOptionVO;
 
@@ -18,6 +19,8 @@ public interface FinanceService {
     List<FinanceStoreOptionVO> storeOptions(Long tenantId);
 
     FinanceReportVO report(FinanceQuery query);
+
+    Page<FinanceIssueVO> issues(FinanceQuery query);
 
     Page<FinanceLedgerVO> ledger(FinanceQuery query);
 

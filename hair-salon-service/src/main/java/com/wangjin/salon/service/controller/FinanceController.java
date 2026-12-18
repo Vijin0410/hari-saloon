@@ -9,6 +9,7 @@ import com.wangjin.salon.service.model.form.DailySettlementForm;
 import com.wangjin.salon.service.model.query.FinanceQuery;
 import com.wangjin.salon.service.model.vo.DailySettlementVO;
 import com.wangjin.salon.service.model.vo.FinanceLedgerVO;
+import com.wangjin.salon.service.model.vo.FinanceIssueVO;
 import com.wangjin.salon.service.model.vo.FinanceReportVO;
 import com.wangjin.salon.service.model.vo.FinanceStoreOptionVO;
 import com.wangjin.salon.service.service.FinanceService;
@@ -48,6 +49,14 @@ public class FinanceController {
     @QueryDict
     public Result<FinanceReportVO> report(FinanceQuery query) {
         return Result.success(financeService.report(query));
+    }
+
+    @Operation(summary = "按财务范围核对资金与计提缺口")
+    @GetMapping("/issues/page")
+    @PreAuthorize("hasAuthority('biz:finance:list') or T(com.wangjin.common.security.util.SecurityUtils).isRoot()")
+    public PageResult<FinanceIssueVO> issues(FinanceQuery query) {
+        var page = financeService.issues(query);
+        return PageResult.success(page.getRecords(),page.getTotal());
     }
 
     @Operation(summary = "财务成功业务明细")

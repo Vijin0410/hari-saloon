@@ -9,6 +9,15 @@ export interface FinanceQuery {
   pageNum?: number;
   pageSize?: number;
 }
+export interface FinanceIssue {
+  issueKey: string;
+  category: 'PAYMENT'|'BALANCE'|'BATCH'|'ACCRUAL';
+  bizNo: string;
+  storeName: string;
+  businessDate: string;
+  amount: number;
+  itemName: string;
+}
 export interface FinanceSummary {
   orderCount: number;
   rechargeCount: number;

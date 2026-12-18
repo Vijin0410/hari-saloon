@@ -228,6 +228,26 @@ public class FinanceIntegrationTest {
     }
 
     @Test
+    public void auditChecksOnlyVisibleBusinessAndExcludesIneligibleItems() {
+        login(1,"STORE_MANAGER");
+        var q = query();
+        q.setAllowedStoreIds(List.of(2L,3L));
+        var page = financeService.issues(q);
+        assertEquals(4,page.getTotal());
+        assertTrue(page.getRecords().stream().allMatch(i -> i.getStoreName().equals("门店一")));
+        jdbc.update("UPDATE salon_order_item SET commissionable=0 WHERE id=1");
+        jdbc.update("UPDATE salon_order_payment SET amount=39 WHERE id=2");
+        q.setPageSize(2);
+        page = financeService.issues(q);
+        assertEquals(5,page.getTotal());
+        assertEquals(2,page.getRecords().size());
+        q.setStoreId(2L);
+        assertThrows(RuntimeException.class,()->financeService.issues(q));
+        login(1,"STORE_STAFF");
+        assertThrows(AccessDeniedException.class,()->context.getBean(FinanceController.class).issues(query()));
+    }
+
+    @Test
     public void tenantAndStoreFiltersCannotBeForged() {
         login(1, "STORE_MANAGER");
         FinanceQuery query = query();

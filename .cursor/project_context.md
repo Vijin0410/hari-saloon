@@ -307,3 +307,5 @@
 - 抖音 /probe、/sync 和更正沿用 biz:douyin:settle。更正需 version 与 reason，接入配置见 docs/douyin-guide.md。
 
 - 抖音 /{id}/credit 绑定本金赠送，要求 bind 和 biz:recharge:add；储值 verify 提交 memberId，生成 DYC 充值单。
+
+- /finance/month-cost 工资与成本；/api/v1/month-cost/report、/add、/{id}/paid、/{id}/void。biz:cost:list、biz:cost:manage 默认由 TENANT_ADMIN 的 biz 通配授权。

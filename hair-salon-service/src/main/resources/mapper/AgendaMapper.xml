@@ -19,7 +19,10 @@
     <select id="notices" resultType="com.wangjin.salon.service.model.vo.AgendaEntryVO">
         SELECT n.id,n.message,a.guest,a.phone,a.staff_id FROM salon_agenda_notice n
         JOIN salon_agenda a ON a.tenant_id=n.tenant_id AND a.store_id=n.store_id AND a.id=n.agenda_id
-        WHERE n.tenant_id=#{t} AND n.store_id=#{store} AND n.notified_at IS NULL ORDER BY n.id LIMIT 100
+        WHERE n.tenant_id=#{t} AND n.store_id=#{store} AND n.notified_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM salon_agenda_notice newer WHERE newer.tenant_id=n.tenant_id
+              AND newer.agenda_id=n.agenda_id AND newer.id &gt; n.id)
+          ORDER BY n.id LIMIT 100
     </select>
     <select id="staff" resultType="com.wangjin.salon.service.model.vo.AgendaOptionVO">
         SELECT DISTINCT u.id,coalesce(u.nickname,u.username) name FROM sys_user u
@@ -50,7 +53,9 @@
         INSERT INTO salon_agenda_notice(id,tenant_id,store_id,agenda_id,message,create_by) VALUES(#{id},#{t},#{store},#{r.id},#{r.message},#{user})
     </insert>
     <update id="contacted">
-        UPDATE salon_agenda_notice SET notified_at=now(),notified_by=#{user} WHERE tenant_id=#{t} AND store_id=#{store}
-          AND id=#{id} AND notified_at IS NULL
+        UPDATE salon_agenda_notice n SET notified_at=now(),notified_by=#{user} WHERE tenant_id=#{t} AND store_id=#{store}
+          AND n.id=#{id} AND n.notified_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM salon_agenda_notice newer WHERE newer.tenant_id=n.tenant_id
+              AND newer.agenda_id=n.agenda_id AND newer.id &gt; n.id)
     </update>
 </mapper>

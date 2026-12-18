@@ -62,7 +62,11 @@ public class AgendaIntegrationTest {
                     assertThrows(RuntimeException.class,()->service.change(1L,id,change,"CANCEL"));
                     change.setVersion(2); service.change(1L,id,change,"CANCEL");
                     assertEquals(2,db.queryForObject("SELECT count(*) FROM salon_agenda_notice",Integer.class).intValue());
-                    service.contacted(1L,db.queryForObject("SELECT min(id) FROM salon_agenda_notice",Long.class));
+                    com.wangjin.common.security.context.UserContext.get().setPermissions(java.util.Set.of("biz:agenda:book"));
+                    assertEquals(1,service.day(q).getNotices().size());
+                    assertThrows(RuntimeException.class,()->service.contacted(1L,db.queryForObject("SELECT min(id) FROM salon_agenda_notice",Long.class)));
+                    service.contacted(1L,service.day(q).getNotices().get(0).getId());
+                    assertTrue(service.day(q).getNotices().isEmpty());
                     change.setVersion(1); service.change(1L,shiftId,change,"REMOVE");
                     q.setStoreId(2L); assertThrows(RuntimeException.class,()->service.day(q));
                 }

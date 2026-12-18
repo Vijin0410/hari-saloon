@@ -310,6 +310,20 @@ public class FinanceIntegrationTest {
     }
 
     @Test
+    public void rankingsKeepOriginalWeightsForRefundOnlyDay() {
+        jdbc.update("UPDATE salon_order SET paid_time=? WHERE id=100", BUSINESS_DATE.minusDays(1).atTime(10,0));
+        FinanceQuery q = query();
+        q.setStoreId(1L);
+        var report = financeService.report(q);
+        var service = report.getServices().get(0);
+        var goods = report.getGoods().get(0);
+        assertAmount("-33",service.getFaceAmount().add(goods.getFaceAmount()));
+        assertAmount("-30",service.getGrossRevenue().add(goods.getGrossRevenue()));
+        assertEquals(0,report.getSummary().getNetRevenue().compareTo(
+                service.getNetRevenue().add(goods.getNetRevenue())));
+    }
+
+    @Test
     public void snapshotIsImmutableAndDetectsLateData() {
         DailySettlementForm form = new DailySettlementForm();
         form.setStoreId(1L);

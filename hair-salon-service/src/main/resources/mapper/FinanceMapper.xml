@@ -76,12 +76,18 @@
                 AND rr.success_time &gt;= #{q.startTime} AND rr.success_time &lt; #{q.endTime}
                 AND rr.store_id IN
                 <foreach collection="q.allowedStoreIds" item="storeId" open="(" separator="," close=")">#{storeId}</foreach>
-            ), batch_values AS (
+            ), scoped_allocations AS (
+            SELECT tenant_id,direction,order_id,refund_id,order_item_id,principal_amount,gift_amount,net_value_amount
+            FROM salon_balance_allocation
+            WHERE tenant_id=#{q.tenantId} AND deleted=0 AND (
+                (direction='CONSUME' AND order_id IN (SELECT id FROM raw_events WHERE kind='ORDER'))
+                OR (direction='REFUND' AND refund_id IN (SELECT id FROM raw_events WHERE kind='REFUND')))
+        ), batch_values AS (
             SELECT tenant_id, direction, CASE WHEN direction='CONSUME' THEN order_id ELSE refund_id END AS biz_id,
                 SUM(principal_amount) principal_amount, SUM(gift_amount) gift_payment_amount,
                 COALESCE(SUM(net_value_amount),0) net_value,
                 COALESCE(SUM(principal_amount) FILTER (WHERE net_value_amount IS NULL),0) pending_amount
-            FROM salon_balance_allocation WHERE deleted=0 AND direction IN ('CONSUME','REFUND')
+            FROM scoped_allocations
             GROUP BY tenant_id,direction,CASE WHEN direction='CONSUME' THEN order_id ELSE refund_id END
         ), direct_sources AS (
             SELECT tenant_id,biz_type,biz_id,SUM(amount) scan_amount,
@@ -382,12 +388,21 @@
 
     <!-- PostgreSQL：整单收入使用累计边界取分，行差额相加严格等于整单；储值取原行批次分配。 -->
     <select id="items" resultType="com.wangjin.salon.service.model.vo.FinanceGroupVO">
-        <include refid="ledgerCte"/>, line_weights AS (
-            SELECT i.*,SUM(i.subtotal) OVER (PARTITION BY i.tenant_id,i.order_id) total,
+        <include refid="ledgerCte"/>, item_events AS (
+            SELECT e.tenant_id,e.id,e.kind,e.face_amount,e.gross_revenue,e.principal_amount,
+                   e.confirmed_net_revenue,e.pending_amount,
+                   CASE WHEN e.kind='ORDER' THEN e.id ELSE f.order_id END order_id
+            FROM events e LEFT JOIN salon_refund_order f
+                ON e.kind='REFUND' AND f.id=e.id AND f.tenant_id=e.tenant_id
+        ), line_weights AS (
+            SELECT i.tenant_id,i.order_id,i.id,i.item_type,i.item_id,i.item_name,i.quantity,i.subtotal,
+                SUM(i.subtotal) OVER (PARTITION BY i.tenant_id,i.order_id) total,
                 SUM(i.subtotal) OVER (PARTITION BY i.tenant_id,i.order_id ORDER BY i.id) cumulative
-            FROM salon_order_item i WHERE i.deleted=0
+            FROM salon_order_item i
+            WHERE i.deleted=0 AND i.tenant_id=#{q.tenantId}
+                AND i.order_id IN (SELECT order_id FROM item_events)
         ), line_values AS (
-            SELECT i.*,e.kind,
+            SELECT i.item_id,i.tenant_id,i.item_name,i.quantity,e.kind,
                 CASE WHEN i.total=0 THEN 0 ELSE
                   ROUND(e.face_amount*i.cumulative/i.total,2)-ROUND(e.face_amount*(i.cumulative-i.subtotal)/i.total,2) END face,
                 CASE WHEN i.total=0 THEN 0 ELSE
@@ -399,16 +414,14 @@
                 CASE WHEN i.total=0 THEN 0 ELSE
                   ROUND((e.pending_amount-COALESCE(b.pending_amount,0))*i.cumulative/i.total,2)-ROUND((e.pending_amount-COALESCE(b.pending_amount,0))*(i.cumulative-i.subtotal)/i.total,2) END
                   +COALESCE(a.pending_amount,0) pending
-            FROM line_weights i JOIN events e ON e.tenant_id=i.tenant_id
-                AND ((e.kind='ORDER' AND e.id=i.order_id) OR (e.kind='REFUND' AND EXISTS
-                    (SELECT 1 FROM salon_refund_order f WHERE f.id=e.id AND f.tenant_id=e.tenant_id AND f.order_id=i.order_id)))
+            FROM line_weights i JOIN item_events e ON e.tenant_id=i.tenant_id AND e.order_id=i.order_id
             LEFT JOIN batch_values b ON b.tenant_id=e.tenant_id AND b.biz_id=e.id
                 AND b.direction=CASE WHEN e.kind='ORDER' THEN 'CONSUME' ELSE 'REFUND' END
             LEFT JOIN (
                 SELECT tenant_id,order_item_id,direction,CASE WHEN direction='CONSUME' THEN order_id ELSE refund_id END biz_id,
                     SUM(principal_amount) principal_amount,COALESCE(SUM(net_value_amount),0) net_value,
                     COALESCE(SUM(principal_amount) FILTER (WHERE net_value_amount IS NULL),0) pending_amount
-                FROM salon_balance_allocation WHERE deleted=0 GROUP BY tenant_id,order_item_id,direction,
+                FROM scoped_allocations GROUP BY tenant_id,order_item_id,direction,
                     CASE WHEN direction='CONSUME' THEN order_id ELSE refund_id END
             ) a ON a.tenant_id=e.tenant_id AND a.order_item_id=i.id AND a.biz_id=e.id
                 AND a.direction=CASE WHEN e.kind='ORDER' THEN 'CONSUME' ELSE 'REFUND' END

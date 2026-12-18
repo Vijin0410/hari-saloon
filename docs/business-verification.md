@@ -8,7 +8,11 @@
 
 - 本地演示只给模拟租户湖滨店进程注入环境变量 `SALON_DOUYIN_POI_2133803868671565825_2133803872492576770=DEMO`，重启服务后用 `manager_a` 登录，输入 `880001` 或 `880002`。未绑定门店不发请求，不会自动降级演示。演示券撤销后可再次查验。
 - 真实单店先申请[团购核销](https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/life-service-ability/life.capacity/verify.introduce)，在抖音来客完成应用授权和门店映射。进程环境设置 `SALON_DOUYIN_POI_<租户ID>_<门店ID>` 为数字 POI，`SALON_DOUYIN_ACCESS_TOKEN_<租户ID>` 为应用 client_token，使用独立配置的支付加密密钥。当前需外部供应和更新令牌，禁将真实令牌、密钥写入仓库。
-- 仅用于普通单次服务券，不得把代金券、次卡或充值券绑定为服务。平台商品标识不保证包含可识别的储值业务类型，须由店长审核。接入流程参考[验券准备](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.prepare)、[验券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.verify)、[查券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.get)、[撤销](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.cancel)。真实商户使用前须在测试应用核验字段及授权范围。未知核销不自动归因，撤销只根据匹配的核销流水确认。
+- 支持普通单次服务与确认允许储值的单次商品，不得把代金券、次卡或充值券绑定为服务。平台商品标识不保证包含可识别的储值业务类型，须由店长审核。接入流程参考[验券准备](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.prepare)、[验券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.verify)、[查券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.get)、[撤销](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.cancel)。真实商户使用前须在测试应用核验字段及授权范围。未知核销不自动归因，撤销只根据匹配的核销流水确认。
+
+### 储值团购
+
+模拟店 880003 为 399 元本金加 101 元赠送。店长选择绑定充值券，配置本金和赠送。核销需同时拥有充值权限，按本店手机号查询会员，与顾客核对姓名、号码及赠送后选择销售人员。禁止自行按券码推断会员。确认成功后生成 DYC 充值单，建立本金和赠送批次，不叠加其他活动，按本金计提销售佣金。到账更正按批次重算已消耗本金净值，充值不直接确认消费收入。已充值权益暂不支持直接撤销、普通退卡或平台退款自动回收，须人工核实并保持平台与本地一致，真实上线前须完成异常退款处理及商品资质确认。
 
 ### 抖音到账核对
 
@@ -29,7 +33,7 @@
 - 工作量按已支付订单行当前人员和数量统计，含助理及不计提成服务。退款不删除已完成工作。商品销售按成交件数和退款前小计，充值按本金统计。
 - 净提成按业务日累计个人已定价金额，包含待确认、退款与归属更正。已结算单列。按明细类型筛选不改变顶部全期汇总。更正可能改变原单工作量，原计提和更正行分别留痕。
 - 初始样例（未加入团购）含 5 次服务、2 件商品、1 笔充值。服务提成 16 + 32 + 6.40 + 12 − 6 = 60.40 元，商品和充值各 10 元，合计 80.40 元。全店消费 878 元、退款 30 元、充值本金 500 元，消费收入 848 元，净现金流 1348 元。
-- 加入团购验收数据后，880001 已核销到账，880002 的洗剪吹已撤销，可重验。发型师当日服务 6 次、净提成 88.40 元。湖滨店 12 月截至 18 日净收入 1137.50 元，含抖音 49.50 元，外部净收款 1588 元。
+- 加入团购验收数据后，880001 已核销到账，880002 的洗剪吹已撤销，可重验。加入储值券之前发型师当日服务 6 次、净提成 88.40 元。新增 880003 后另计 7.98 元充值提成。湖滨店 12 月截至 18 日净收入 1137.50 元，含抖音 49.50 元，外部净收款 1588 元。
 - `scripts/audit_member_discount_data.py` 只读运行。可传 `--start-date YYYY-MM-DD --end-date YYYY-MM-DD`，默认覆盖最早交易至上海当天。区间内的订单数、实收、面额与财务 SQL 对比结果见 `orderSummaryDifferences`。订单、储值及 `performance` 完整性检查始终覆盖全库，主助分配核对原始业绩额，不推断历史工资。
 
 ## 收银金额契约

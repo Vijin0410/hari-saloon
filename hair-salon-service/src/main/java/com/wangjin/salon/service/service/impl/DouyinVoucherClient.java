@@ -43,7 +43,9 @@ public class DouyinVoucherClient {
 
     Preparation prepare(Long tenant, String poi, String code) {
         if ("DEMO".equals(poi)) {
-            if (!code.matches("88000[12]")) throw new BizException("演示券无效，请使用 880001 或 880002");
+            if (!code.matches("88000[123]")) throw new BizException("演示券无效，请使用 880001、880002 或 880003");
+            if ("880003".equals(code)) return new Preparation(UUID.randomUUID().toString(), List.of(
+                    new Ticket("TEST-3-A","会员储值 · 充399赠101","demo-c","P3","S3",new java.math.BigDecimal("399.00"),"DEMO-880003")));
             List<Ticket> tickets = new ArrayList<>();
             tickets.add(new Ticket("TEST-" + code.charAt(5) + "-A", "精致洗剪吹 · 单人", "demo-a", "P1", "S1", new java.math.BigDecimal("48.80"), "DEMO-" + code));
             if ("880002".equals(code)) tickets.add(new Ticket("TEST-2-B", "头皮舒缓护理 · 单人", "demo-b", "P2", "S2", new java.math.BigDecimal("79.00"), "DEMO-" + code));

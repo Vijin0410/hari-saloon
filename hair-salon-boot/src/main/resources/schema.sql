@@ -2171,3 +2171,15 @@ COMMENT ON COLUMN salon_dy_ledger.platform_order IS '平台订单号';
 COMMENT ON COLUMN salon_dy_ledger.paid IS '平台支付金额';
 COMMENT ON COLUMN salon_dy_ledger.status IS '原始状态码';
 COMMENT ON COLUMN salon_dy_ledger.updated_at IS '最后拉取时间';
+
+-- PostgreSQL 储值券。依赖团购核销与储值批次，保留服务券历史，新增会员与赠送快照。
+
+-- PostgreSQL 储值券
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS member_id bigint;
+COMMENT ON COLUMN salon_douyin_voucher.member_id IS '储值券充值会员ID';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS gift_amount numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.gift_amount IS '储值券赠送额（元）';
+COMMENT ON COLUMN salon_douyin_voucher.order_id IS '关联消费或充值订单ID';
+COMMENT ON COLUMN salon_douyin_voucher.order_no IS '关联消费或充值订单号';
+COMMENT ON COLUMN salon_recharge_order.gift_source IS '赠送来源（1活动 2等级 3无赠送 4团购约定）';
+COMMENT ON COLUMN salon_recharge_order.pay_method IS '支付方式（1现金 2微信 3支付宝 4银行卡 8其他 9抖音团购）';

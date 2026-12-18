@@ -158,6 +158,29 @@ public class DouyinVoucherIntegrationTest {
                     assertThrows(RuntimeException.class,()->service.settle(sale.getId(),bill));
                     assertEquals(1,db.queryForObject("SELECT count(*) FROM salon_dy_revision",Integer.class).intValue());
                     assertEquals(0,finance.report(query).getSummary().getNetRevenue().compareTo(bill.getSettledNet()));
+                    form.setCode("880003");
+                    var credit=service.prepare(form).get(0);
+                    var creditPlan=new DouyinCreditForm();
+                    creditPlan.setPrincipal(new BigDecimal("399")); creditPlan.setGift(new BigDecimal("101"));
+                    var bound=service.credit(credit.getId(),creditPlan);
+                    verify.setPlanId(bound.getPlanId()); verify.setAssistantId(null); verify.setMemberId(10L);
+                    assertThrows(RuntimeException.class,()->service.verify(credit.getId(),verify));
+                    com.wangjin.common.security.context.UserContext.get().setPermissions(java.util.Set.of("biz:recharge:add"));
+                    assertThrows(RuntimeException.class,()->service.verify(credit.getId(),verify));
+                    db.update("INSERT INTO salon_member(id,name,store_id,tenant_id,status,points,total_recharge_amount) VALUES(10,'储值会员',1,1,1,0,0)");
+                    assertThrows(RuntimeException.class,()->service.verify(credit.getId(),verify));
+                    db.update("INSERT INTO salon_member_balance(id,member_id,tenant_id,principal_balance,gift_balance,frozen_balance,version) VALUES(11,10,1,0,0,0,0)");
+                    var credited=service.verify(credit.getId(),verify);
+                    assertEquals(credited.getOrderId(),service.verify(credit.getId(),verify).getOrderId());
+                    assertThrows(RuntimeException.class,()->service.cancel(credit.getId(),"误操作"));
+                    assertEquals(1,db.queryForObject("SELECT count(*) FROM salon_recharge_order WHERE principal_amount=399 AND gift_amount=101 AND pay_method=9",Integer.class).intValue());
+                    assertEquals(0,finance.report(query).getSummary().getNetCashflow().signum());
+                    bill.setVersion(null);bill.setStatementRef("credit-1");bill.setSettledGross(new BigDecimal("399"));bill.setSettledNet(new BigDecimal("396"));
+                    service.settle(credit.getId(),bill);
+                    var after=finance.report(query).getSummary();
+                    assertEquals(0,after.getNetRevenue().compareTo(new BigDecimal("49")));
+                    assertEquals(0,after.getRechargeAmount().compareTo(new BigDecimal("399")));
+                    assertEquals(1,db.queryForObject("SELECT count(*) FROM salon_member_balance_batch WHERE net_value_total=396 AND principal_remaining=399 AND gift_remaining=101",Integer.class).intValue());
                 }
             } finally {
                 System.clearProperty("SALON_DOUYIN_POI_1_1");

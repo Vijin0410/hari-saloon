@@ -15,7 +15,7 @@ import { Button } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
 import { Ledger } from '@/features/douyin/ui/Ledger';
 import { SettlementDrawer } from '@/features/douyin/ui/SettlementDrawer';
-import { ServicePlan, ServiceVerify } from '@/features/douyin/ui/ServicePlan';
+import { CreditPlan, ServicePlan, ServiceVerify } from '@/features/douyin/ui/ServicePlan';
 import { formatCurrency as money } from '@/shared/lib/format';
 import type { Staff } from '@/features/douyin/model/douyinSchemas';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -72,7 +72,7 @@ export function DouyinPage() {
         <div>
           <h1 className="text-xl font-semibold">抖音团购核销</h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            单次服务券 · 核销后自动开单并计提，充值券和次卡暂不支持
+            服务券自动开单 · 储值券核对会员后自动充值 · 暂不支持次卡
           </p>
         </div>
         {current && (
@@ -109,6 +109,7 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
   const cancel = useForm({ resolver: zodResolver(cancelSchema), defaultValues: { reason: '' } });
   const [choices, setChoices] = useState<Ticket[]>([]);
   const [bill, setBill] = useState<Ticket>();
+  const [credit, setCredit] = useState<Ticket>();
   const [binding, setBinding] = useState<Ticket>();
   const [target, setTarget] = useState<Ticket>();
   const [busy, setBusy] = useState(false);
@@ -232,11 +233,13 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                       {v.buyerPaid == null ? '暂无' : money(v.buyerPaid)}
                     </p>
                     <p className="mt-2 text-sm">
-                      {v.items?.length
-                        ? v.items.map((x) => x.name).join(' + ') +
-                          ' · 预计应收 ' +
-                          money(v.expectedAmount)
-                        : '尚未绑定服务，请店长配置'}
+                      {v.giftAmount != null
+                        ? '会员充值 ' + money(v.expectedAmount) + ' · 赠送 ' + money(v.giftAmount)
+                        : v.items?.length
+                          ? v.items.map((x) => x.name).join(' + ') +
+                            ' · 预计应收 ' +
+                            money(v.expectedAmount)
+                          : '尚未绑定服务，请店长配置'}
                     </p>
                   </div>
                   {can('biz:douyin:bind') && v.productId && v.skuId && (
@@ -244,7 +247,17 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                       {v.planId ? '修改套餐' : '绑定套餐'}
                     </Button>
                   )}
-                  <Button disabled={busy || !v.planId} onClick={() => setTarget(v)}>
+                  {can('biz:douyin:bind') && can('biz:recharge:add') && v.productId && v.skuId && (
+                    <Button variant="secondary" onClick={() => setCredit(v)}>
+                      绑定充值券
+                    </Button>
+                  )}
+                  <Button
+                    disabled={
+                      busy || !v.planId || (v.giftAmount != null && !can('biz:recharge:add'))
+                    }
+                    onClick={() => setTarget(v)}
+                  >
                     选择核销
                   </Button>
                 </div>
@@ -309,7 +322,7 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                   ),
                 },
                 {
-                  title: '消费订单 / 预计应收',
+                  title: '关联单据 / 预计应收',
                   render: (r) =>
                     r.orderNo ? (
                       <>
@@ -372,7 +385,7 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                             核对到账
                           </Button>
                         )}
-                        {can('biz:douyin:cancel') && (
+                        {!r.memberId && can('biz:douyin:cancel') && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -414,6 +427,18 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
             setBill(undefined);
             setNotice('已核对到账，财报已更新');
             reload();
+          }}
+        />
+      )}
+      {credit && (
+        <CreditPlan
+          ticket={credit}
+          store={store}
+          name={name}
+          close={() => setCredit(undefined)}
+          saved={(v) => {
+            setChoices((c) => c.map((row) => (v.id === row.id ? v : row)));
+            setCredit(undefined);
           }}
         />
       )}

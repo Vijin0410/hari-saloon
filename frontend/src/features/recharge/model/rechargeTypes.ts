@@ -171,6 +171,7 @@ export const GIFT_SOURCE_LABEL: Record<number, string> = {
   1: '充值活动',
   2: '等级赠送',
   3: '无赠送',
+  4: '团购约定',
 };
 
 /** 充值单支付状态（后端 salon_recharge_order.status）：label + Badge tone */

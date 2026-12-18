@@ -12,6 +12,7 @@ import com.wangjin.salon.service.mapper.*;
 import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper.Plan;
 import com.wangjin.salon.service.model.entity.*;
 import com.wangjin.salon.service.model.form.DouyinPlanForm;
+import com.wangjin.salon.service.model.form.DouyinCreditForm;
 import com.wangjin.salon.service.model.form.DouyinVerifyForm;
 import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.vo.DouyinVoucherVO;
@@ -37,6 +38,10 @@ public class DouyinOrderService {
     private final SalonRefundOrderMapper refunds;
     private final SalonRefundPaymentMapper refundPayments;
     private final CommissionService commission;
+    private final SalonMemberMapper members;
+    private final SalonMemberBalanceMapper balances;
+    private final SalonRechargeOrderMapper recharges;
+    private final com.wangjin.salon.service.service.RechargeOrderService rechargeService;
     private final DouyinVoucherConverter converter;
     private final ObjectMapper json;
 
@@ -62,6 +67,19 @@ public class DouyinOrderService {
             // 同一服务可重复出现，每次独立分配金额。
             return converter.priced(line, x.getAmount());
         }).toList();
+        return save(v,lines);
+    }
+
+    DouyinVoucherVO credit(SalonDouyinVoucher v,DouyinCreditForm form) {
+        requireSku(v);
+        var line=new DouyinLineVO();
+        line.setName("会员储值");
+        line.setAmount(form.getPrincipal());
+        line.setGift(form.getGift());
+        return save(v,List.of(line));
+    }
+
+    private DouyinVoucherVO save(SalonDouyinVoucher v,List<DouyinLineVO> lines) {
         try {
             var plan = new Plan(IdUtil.getSnowflakeNextId(), json.writeValueAsString(lines));
             vouchers.bind(v, plan, SecurityUtils.getUserId());
@@ -89,6 +107,7 @@ public class DouyinOrderService {
         if (plan != null) {
             vo.setItems(lines(plan));
             vo.setPlanId(plan.id());
+            vo.setGiftAmount(vo.getItems().get(0).getGift());
             vo.setExpectedAmount(vo.getItems().stream().map(DouyinLineVO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add));
         }
         return vo;
@@ -99,6 +118,28 @@ public class DouyinOrderService {
         var vo = describe(v, vouchers.plan(v, null));
         if (vo.getPlanId() == null || !vo.getPlanId().equals(form.getPlanId()))
             throw new BizException("请重新查验并确认最新套餐");
+        if (vo.getGiftAmount()!=null) {
+            if (form.getMemberId()==null || form.getAssistantId()!=null) throw new BizException("储值券需选择会员和销售人员，不支持助理");
+            if (!SecurityUtils.getPermissions().contains("biz:recharge:add"))
+                throw new BizException("无会员充值权限");
+            v.setMemberId(form.getMemberId());
+            v.setGiftAmount(vo.getGiftAmount());
+            checkMember(v,false);
+        } else {
+            if (form.getMemberId()!=null) throw new BizException("服务券不支持充值");
+            validateServices(v,vo);
+        }
+        if (form.getStaffId()==null || form.getStaffId().equals(form.getAssistantId())
+                || !vouchers.activeStaff(v.getTenantId(),v.getStoreId(),form.getStaffId())
+                || (form.getAssistantId()!=null && !vouchers.activeStaff(v.getTenantId(),v.getStoreId(),form.getAssistantId())))
+            throw new BizException("请选择不同的本店在职服务人员和助理");
+        v.setStaffId(form.getStaffId());
+        v.setAssistantId(form.getAssistantId());
+        v.setPlanId(vo.getPlanId());
+        v.setExpectedAmount(vo.getExpectedAmount());
+    }
+
+    private void validateServices(SalonDouyinVoucher v,DouyinVoucherVO vo) {
         var catalog = index(v, vo.getItems().stream().map(DouyinLineVO::getServiceId).collect(Collectors.toSet()));
         for (var line : vo.getItems()) {
             var current = catalog.get(line.getServiceId());
@@ -107,14 +148,38 @@ public class DouyinOrderService {
                     || current.getStandardPrice().compareTo(line.getStandardPrice()) != 0)
                 throw new BizException("服务已变更，请重新绑定套餐");
         }
-        if (form.getStaffId() == null || form.getStaffId().equals(form.getAssistantId())
-                || !vouchers.activeStaff(v.getTenantId(), v.getStoreId(), form.getStaffId())
-                || (form.getAssistantId() != null && !vouchers.activeStaff(v.getTenantId(), v.getStoreId(), form.getAssistantId())))
-            throw new BizException("请选择不同的本店在职服务人员和助理");
-        v.setStaffId(form.getStaffId());
-        v.setAssistantId(form.getAssistantId());
-        v.setPlanId(vo.getPlanId());
-        v.setExpectedAmount(vo.getExpectedAmount());
+    }
+
+    private void checkMember(SalonDouyinVoucher v,boolean lock) {
+        var member=members.selectOne(Wrappers.<SalonMember>lambdaQuery().eq(SalonMember::getTenantId,v.getTenantId())
+                .eq(SalonMember::getStoreId,v.getStoreId()).eq(SalonMember::getId,v.getMemberId())
+                .eq(SalonMember::getStatus,1).last(lock,"FOR UPDATE"));
+        if (member==null) throw new BizException("会员已停用或不属于本店");
+        if (balances.selectCount(Wrappers.<SalonMemberBalance>lambdaQuery()
+                .eq(SalonMemberBalance::getTenantId,v.getTenantId()).eq(SalonMemberBalance::getMemberId,v.getMemberId()))!=1)
+            throw new BizException("请先核对会员余额档案");
+    }
+
+    private void recharge(SalonDouyinVoucher v) {
+        checkMember(v,true);
+        var order=new SalonRechargeOrder();
+        order.setStoreId(v.getStoreId());
+        order.setRechargeNo("DYC"+v.getId());
+        order.setMemberId(v.getMemberId());
+        order.setPrincipalAmount(v.getExpectedAmount());
+        order.setGiftAmount(v.getGiftAmount());
+        order.setGiftSource(4);
+        order.setGiftFrozen(0);
+        order.setPayMethod(SalonOrderPayment.METHOD_DOUYIN);
+        order.setStatus(SalonRechargeOrder.STATUS_PAID);
+        order.setPayTime(v.getVerifiedAt());
+        order.setOperatorId(v.getCreateBy());
+        order.setSalesStaffId(v.getStaffId());
+        order.setRemark("抖音储值券 "+v.getVerifyId());
+        recharges.insert(order);
+        rechargeService.settleRecharge(order);
+        v.setOrderId(order.getId());
+        v.setOrderNo(order.getRechargeNo());
     }
 
     /** 先持久化平台结果再独立入账。补记仅重放本地事务，行锁确保只落一次。 */
@@ -124,7 +189,7 @@ public class DouyinOrderService {
                 .eq(SalonDouyinVoucher::getTenantId, source.getTenantId())
                 .eq(SalonDouyinVoucher::getId, source.getId()).last("FOR UPDATE"));
         if ("POSTING".equals(v.getStatus())) {
-            create(v);
+            if (v.getMemberId()!=null) recharge(v); else create(v);
             v.setStatus("VERIFIED");
         } else if ("REVERSING".equals(v.getStatus())) {
             reverse(v);

@@ -11,6 +11,7 @@ import com.wangjin.salon.service.model.entity.SalonDouyinVoucher;
 import com.wangjin.salon.service.model.form.DouyinPrepareForm;
 import com.wangjin.salon.service.model.form.DouyinSettlementForm;
 import com.wangjin.salon.service.model.form.DouyinPlanForm;
+import com.wangjin.salon.service.model.form.DouyinCreditForm;
 import com.wangjin.salon.service.model.form.DouyinVerifyForm;
 import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
@@ -39,6 +40,7 @@ import java.util.*;
 public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     private final SalonDouyinVoucherMapper mapper;
     private final DouyinOrderService orders;
+    private final com.wangjin.salon.service.service.MemberBalanceBatchService batches;
     private final SalonStoreMapper stores;
     private final SalonStorePermissionService permission;
     private final DouyinVoucherClient client;
@@ -147,6 +149,8 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
                 .set(SalonDouyinVoucher::getStatus, state);
         if (reason == null) update.set(SalonDouyinVoucher::getVerifiedAt, now())
                 .set(SalonDouyinVoucher::getPlanId, row.getPlanId())
+                .set(SalonDouyinVoucher::getMemberId,row.getMemberId())
+                .set(SalonDouyinVoucher::getGiftAmount,row.getGiftAmount())
                 .set(SalonDouyinVoucher::getStaffId, row.getStaffId())
                 .set(SalonDouyinVoucher::getAssistantId, row.getAssistantId())
                 .set(SalonDouyinVoucher::getExpectedAmount, row.getExpectedAmount());
@@ -193,6 +197,15 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     }
 
     @Override
+    @Transactional(rollbackFor=Exception.class)
+    public DouyinVoucherVO credit(Long id, DouyinCreditForm form) {
+        var row=load(id);
+        if (!row.getCreateBy().equals(SecurityUtils.getUserId()) || !"PREPARED".equals(row.getStatus())
+                || !row.getCreateTime().plusMinutes(5).isAfter(now())) throw new BizException("请本人重新验券");
+        return orders.credit(row,form);
+    }
+
+    @Override
     @Transactional(propagation = Propagation.NEVER)
     public DouyinVoucherVO verify(Long id, DouyinVerifyForm form) {
         var row = load(id);
@@ -216,6 +229,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     public DouyinVoucherVO cancel(Long id, String reason) {
         var row = load(id);
         if ("CANCELLED".equals(row.getStatus())) return converter.toVO(row);
+        if (row.getMemberId()!=null) throw new BizException("已充值，禁止直接撤销，请先核查会员权益");
         if (row.getSettledAt() != null) throw new BizException("已核对到账，不可撤销");
         if (!"VERIFIED".equals(row.getStatus()) || !row.getVerifiedAt().plusHours(1).isAfter(now()))
             throw new BizException("仅支持撤销一小时内核销成功的券");
@@ -254,6 +268,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
         row.setSettledBy(SecurityUtils.getUserId());
         row.setSettledAt(now());
         row.setSettlementVersion(row.getSettlementVersion()+1);
+        if (row.getMemberId()!=null) batches.confirmNetValue(row.getOrderId(),row.getSettledNet());
         if (correcting) mapper.revision(row,form.getReason().trim(),cn.hutool.core.util.IdUtil.getSnowflakeNextId());
         try {
             mapper.updateById(row);

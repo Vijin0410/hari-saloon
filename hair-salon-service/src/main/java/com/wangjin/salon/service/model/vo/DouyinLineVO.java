@@ -16,4 +16,6 @@ public class DouyinLineVO {
     private Integer commissionable;
     @Schema(description = "单次预计费前应收")
     private java.math.BigDecimal amount;
+    @Schema(description="非空表示储值券，金额为约定赠送")
+    private java.math.BigDecimal gift;
 }

@@ -20,6 +20,8 @@ export interface Ticket {
   skuId?: string;
   platformOrder?: string;
   buyerPaid?: number;
+  giftAmount?: number;
+  memberId?: string;
   planId?: string;
   items?: Line[];
   expectedAmount?: number;
@@ -63,6 +65,10 @@ export const planSchema = z.object({
 export const verifySchema = z
   .object({
     staffId: z.string().regex(/^[1-9]\d*$/, '请选择服务人员'),
+    memberId: z
+      .string()
+      .regex(/^[1-9]\d*$/, '请选择充值会员')
+      .optional(),
     assistantId: z.string().regex(/^([1-9]\d*)?$/, '请选择助理'),
   })
   .refine((v) => !v.assistantId || v.staffId !== v.assistantId, {
@@ -103,6 +109,17 @@ export interface SyncResult {
     comparison: string;
     paid?: number;
     buyerPaid?: number;
+    giftAmount?: number;
+    memberId?: string;
   }[];
 }
 export type Settlement = z.infer<typeof settlementSchema>;
+
+const creditMoney = z.string().regex(/^\d{1,8}(\.\d{1,2})?$/, '请输入正确金额');
+export const creditSchema = z.object({
+  principal: creditMoney.refine((n) => Number(n) > 0, '本金须大于零'),
+  gift: creditMoney,
+});
+export const memberSearch = z.object({
+  phone: z.string().regex(/^1[3-9]\d{9}$/, '手机号格式不正确'),
+});

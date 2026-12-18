@@ -305,3 +305,5 @@
 - /trade/agenda 排班与预约。/api/v1/agenda/day 按门店日期及服务返回可约时间；biz:agenda:list、shift、book 分权，班次和预约按员工行加锁。
 
 - 抖音 /probe、/sync 和更正沿用 biz:douyin:settle。更正需 version 与 reason，接入配置见 docs/douyin-guide.md。
+
+- 抖音 /{id}/credit 绑定本金赠送，要求 bind 和 biz:recharge:add；储值 verify 提交 memberId，生成 DYC 充值单。

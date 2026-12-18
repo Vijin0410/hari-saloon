@@ -6,6 +6,7 @@ import com.wangjin.salon.service.model.form.DouyinCancelForm;
 import com.wangjin.salon.service.model.form.DouyinPrepareForm;
 import com.wangjin.salon.service.model.form.DouyinSettlementForm;
 import com.wangjin.salon.service.model.form.DouyinPlanForm;
+import com.wangjin.salon.service.model.form.DouyinCreditForm;
 import com.wangjin.salon.service.model.form.DouyinVerifyForm;
 import com.wangjin.salon.service.model.vo.DouyinLineVO;
 import com.wangjin.salon.service.model.query.DouyinVoucherQuery;
@@ -46,6 +47,13 @@ public class DouyinVoucherController {
     @PreAuthorize("hasAuthority('biz:douyin:bind')")
     public Result<List<DouyinLineVO>> options(@RequestParam Long storeId) {
         return Result.success(service.options(storeId));
+    }
+
+    @PostMapping("/{id}/credit")
+    @Operation(summary = "绑定充值团购本金和赠送")
+    @PreAuthorize("hasAuthority('biz:douyin:bind') and hasAuthority('biz:recharge:add')")
+    public Result<DouyinVoucherVO> credit(@PathVariable Long id, @Valid @RequestBody DouyinCreditForm form) {
+        return Result.success(service.credit(id, form));
     }
 
     @PostMapping("/{id}/bind")

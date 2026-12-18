@@ -14,10 +14,13 @@ export const douyinApi = {
     get<PageData<Ticket>>(base + '/page', { params: { storeId, pageNum, pageSize: 10 } }),
   prepare: (storeId: string, code: string) => post<Ticket[]>(base + '/prepare', { storeId, code }),
   options: (storeId: string) => get<Line[]>(base + '/options', { params: { storeId } }),
+  credit: (id: string, data: { principal: string; gift: string }) =>
+    post<Ticket>(base + '/' + id + '/credit', data),
   bind: (id: string, plan: Plan) => post<Ticket>(base + '/' + id + '/bind', plan),
   verify: (ticket: Ticket, staff: Staff) =>
     post<Ticket>(base + '/' + ticket.id + '/verify', {
       planId: ticket.planId,
+      memberId: staff.memberId,
       staffId: staff.staffId,
       assistantId: staff.assistantId || null,
     }),

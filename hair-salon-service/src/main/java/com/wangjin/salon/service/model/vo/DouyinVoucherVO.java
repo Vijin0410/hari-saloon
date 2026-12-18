@@ -59,9 +59,9 @@ public class DouyinVoucherVO {
     private Long staffId;
     @Schema(description = "核销助理ID")
     private Long assistantId;
-    @Schema(description = "关联消费订单ID")
+    @Schema(description = "关联消费或充值订单ID")
     private Long orderId;
-    @Schema(description = "关联消费订单号")
+    @Schema(description = "关联消费或充值订单号")
     private String orderNo;
     @Schema(description = "套餐预计费前应收（元）")
     private java.math.BigDecimal expectedAmount;
@@ -83,4 +83,8 @@ public class DouyinVoucherVO {
     private java.time.LocalDateTime settledAt;
     @Schema(description = "对账版本")
     private Integer settlementVersion;
+    @Schema(description = "储值券充值会员ID")
+    private Long memberId;
+    @Schema(description = "储值券赠送额（元）")
+    private java.math.BigDecimal giftAmount;
 }

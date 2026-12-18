@@ -64,6 +64,7 @@ public class RechargeRefundServiceImpl implements RechargeRefundService {
         SalonRechargeOrder recharge = rechargeMapper.selectById(rechargeId);
         if (recharge == null || !Integer.valueOf(1).equals(recharge.getStatus())) throw new BizException("仅已支付充值可以撤销或退卡");
         permission.assertStoreAccessible(recharge.getStoreId(), "无权限退款该充值");
+        if (Integer.valueOf(9).equals(recharge.getPayMethod())) throw new BizException("抖音储值券禁止普通退卡，请核对平台与会员权益");
         if (lock) memberMapper.selectOne(Wrappers.<SalonMember>lambdaQuery().eq(SalonMember::getId, recharge.getMemberId()).last("FOR UPDATE"));
         SalonMemberBalanceBatch batch = batchMapper.selectOne(Wrappers.<SalonMemberBalanceBatch>lambdaQuery()
                 .eq(SalonMemberBalanceBatch::getRechargeOrderId, rechargeId));

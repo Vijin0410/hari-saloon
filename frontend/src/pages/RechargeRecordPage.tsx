@@ -203,7 +203,7 @@ export function RechargeRecordPage() {
     { title: '门店', render: (r) => r.storeName ?? '暂无' },
     { title: '操作人', render: (r) => r.operatorName ?? '暂无' },
     { title: '充值时间', render: (r) => r.createTime ?? '暂无' },
-    { title: '操作', render: (r) => r.status === 1 && hasPermission('biz:recharge:refund') ? <Button size="sm" variant="soft" onClick={() => setRefundRechargeId(String(r.id))}>退卡/退款</Button> : '暂无' },
+    { title: '操作', render: (r) => r.status === 1 && r.payMethod !== 9 && hasPermission('biz:recharge:refund') ? <Button size="sm" variant="soft" onClick={() => setRefundRechargeId(String(r.id))}>退卡/退款</Button> : '暂无' },
   ];
 
   return (

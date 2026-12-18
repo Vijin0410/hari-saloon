@@ -16,4 +16,7 @@ public class DouyinVerifyForm {
     @Schema(description = "助理ID")
     @Positive
     private Long assistantId;
+    @Schema(description="充值会员ID")
+    @Positive
+    private Long memberId;
 }

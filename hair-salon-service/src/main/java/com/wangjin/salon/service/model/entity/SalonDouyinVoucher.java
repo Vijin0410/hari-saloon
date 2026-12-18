@@ -58,4 +58,18 @@ public class SalonDouyinVoucher extends BaseTenantEntity<Long> {
     private String orderNo;
     /** 套餐预计费前应收（元） */
     private java.math.BigDecimal expectedAmount;
+    /** 账单明细唯一编号 */
+    private String statementRef;
+    /** 账单费前分账金额（元） */
+    private java.math.BigDecimal settledGross;
+    /** 账单手续费（元） */
+    private java.math.BigDecimal settledFee;
+    /** 实际到账金额（元） */
+    private java.math.BigDecimal settledNet;
+    /** 银行到账日期 */
+    private java.time.LocalDate receivedDate;
+    /** 核对人ID */
+    private Long settledBy;
+    /** 核对时间 */
+    private java.time.LocalDateTime settledAt;
 }

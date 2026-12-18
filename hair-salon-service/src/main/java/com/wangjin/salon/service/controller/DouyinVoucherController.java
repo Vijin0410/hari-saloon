@@ -4,6 +4,7 @@ import com.wangjin.common.result.PageResult;
 import com.wangjin.common.result.Result;
 import com.wangjin.salon.service.model.form.DouyinCancelForm;
 import com.wangjin.salon.service.model.form.DouyinPrepareForm;
+import com.wangjin.salon.service.model.form.DouyinSettlementForm;
 import com.wangjin.salon.service.model.form.DouyinPlanForm;
 import com.wangjin.salon.service.model.form.DouyinVerifyForm;
 import com.wangjin.salon.service.model.vo.DouyinLineVO;
@@ -66,6 +67,13 @@ public class DouyinVoucherController {
     @PreAuthorize("hasAuthority('biz:douyin:cancel')")
     public Result<DouyinVoucherVO> cancel(@PathVariable Long id, @Valid @RequestBody DouyinCancelForm form) {
         return Result.success(service.cancel(id, form.getReason().trim()));
+    }
+
+    @PostMapping("/{id}/settle")
+    @Operation(summary = "逐券确认抖音分账与银行到账")
+    @PreAuthorize("hasAuthority('biz:douyin:settle')")
+    public Result<DouyinVoucherVO> settle(@PathVariable Long id, @Valid @RequestBody DouyinSettlementForm form) {
+        return Result.success(service.settle(id, form));
     }
 
     @PostMapping("/{id}/check")

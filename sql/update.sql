@@ -173,3 +173,36 @@ SELECT (SELECT max(id) FROM sys_dict)+row_number() OVER(ORDER BY t.tenant_id),'p
 FROM sys_dict_type t WHERE t.code='pay_method' AND t.deleted=0 AND NOT EXISTS
  (SELECT 1 FROM sys_dict d WHERE d.tenant_id=t.tenant_id AND d.type_code='pay_method' AND d.value='9');
 COMMIT;
+
+-- 2026-12-18 抖音逐券到账核对。前置为套餐开单增量，新增账单字段与店长权限，历史不自动确认。
+BEGIN;
+
+-- PostgreSQL 抖音逐券手工核对
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS statement_ref varchar(80);
+COMMENT ON COLUMN salon_douyin_voucher.statement_ref IS '账单明细唯一编号';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_gross numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.settled_gross IS '账单费前分账金额（元）';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_fee numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.settled_fee IS '账单手续费（元）';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_net numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.settled_net IS '实际到账金额（元）';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS received_date date;
+COMMENT ON COLUMN salon_douyin_voucher.received_date IS '银行到账日期';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_by bigint;
+COMMENT ON COLUMN salon_douyin_voucher.settled_by IS '核对人ID';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_at timestamp;
+COMMENT ON COLUMN salon_douyin_voucher.settled_at IS '核对时间';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_statement ON salon_douyin_voucher(tenant_id,statement_ref)
+    WHERE deleted=0 AND statement_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_dy_received ON salon_douyin_voucher(tenant_id,store_id,received_date)
+    WHERE deleted=0 AND received_date IS NOT NULL;
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT v.*,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
+ (275,270,'douyinSettle',4,NULL,NULL,'0,20,270','{"title":"核对团购到账"}','biz:douyin:settle')
+) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id AND m.name=v.name AND m.deleted=0);
+INSERT INTO sys_role_menu(role_id,menu_id,type)
+SELECT r.id,275,1 FROM sys_role r WHERE r.deleted=0 AND ((r.code='ROOT' AND r.tenant_id=1) OR r.code IN ('TENANT_ADMIN','STORE_MANAGER'))
+ON CONFLICT (role_id,menu_id,type) DO NOTHING;
+COMMIT;

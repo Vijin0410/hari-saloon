@@ -1,0 +1,25 @@
+package com.wangjin.salon.service.model.form;
+
+import lombok.Data;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.*;
+
+@Data
+@Schema(description = "按券核对平台账单与实际到账")
+public class DouyinSettlementForm {
+    @Schema(description = "账单明细唯一编号")
+    @NotBlank @Pattern(regexp = "[A-Za-z0-9_./:-]{1,80}", message = "请填写有效账单明细编号")
+    private String statementRef;
+    @Schema(description = "费前分账金额")
+    @NotNull @Digits(integer = 9, fraction = 2) @DecimalMin("0.01")
+    private java.math.BigDecimal settledGross;
+    @Schema(description = "手续费")
+    @NotNull @Digits(integer = 9, fraction = 2) @DecimalMin("0")
+    private java.math.BigDecimal settledFee;
+    @Schema(description = "实际到账金额")
+    @NotNull @Digits(integer = 9, fraction = 2) @DecimalMin("0")
+    private java.math.BigDecimal settledNet;
+    @Schema(description = "银行到账日期")
+    @NotNull
+    private java.time.LocalDate receivedDate;
+}

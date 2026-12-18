@@ -121,6 +121,29 @@ public class DouyinVoucherIntegrationTest {
                     assertEquals(0,commission.myWork(period).getCommissionAmount().signum());
                     assertEquals(0,finance.report(query).getSummary().getPendingAmount().signum());
                     assertEquals(0,finance.report(query).getSummary().getNetConsumption().signum());
+                    var sale = service.verify(service.prepare(form).get(0).getId(),verify);
+                    var bill = new DouyinSettlementForm();
+                    bill.setStatementRef("example-01");
+                    bill.setReceivedDate(sale.getVerifiedAt().toLocalDate());
+                    bill.setSettledGross(new BigDecimal("52"));
+                    bill.setSettledFee(new BigDecimal("2.50"));
+                    bill.setSettledNet(new BigDecimal("49"));
+                    assertThrows(RuntimeException.class, () -> service.settle(sale.getId(),bill));
+                    bill.setSettledNet(new BigDecimal("49.50"));
+                    service.settle(sale.getId(),bill);
+                    assertThrows(RuntimeException.class, () -> service.settle(sale.getId(),bill));
+                    assertThrows(RuntimeException.class, () -> service.cancel(sale.getId(),"重复撤销"));
+                    var view = service.page(q).getRecords().stream().filter(r -> sale.getId().equals(r.getId())).findFirst().orElseThrow();
+                    assertNotNull(view.getSettledAt());
+                    assertNull(view.getStatementRef());
+                    assertNull(view.getSettledNet());
+                    var settled = finance.report(query).getSummary();
+                    assertEquals(0,settled.getDouyinPending().signum());
+                    assertEquals(0,settled.getNetCashflow().signum());
+                    assertEquals(0,settled.getDouyinReceived().compareTo(bill.getSettledNet()));
+                    assertEquals(0,settled.getNetRevenue().compareTo(bill.getSettledNet()));
+                    assertEquals(0,settled.getGrossRevenue().compareTo(bill.getSettledGross()));
+                    assertEquals(0,settled.getChannelFee().compareTo(bill.getSettledFee()));
                 }
             } finally {
                 System.clearProperty("SALON_DOUYIN_POI_1_1");

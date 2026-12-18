@@ -24,6 +24,12 @@ export interface Ticket {
   items?: Line[];
   expectedAmount?: number;
   orderNo?: string;
+  settledAt?: string;
+  settledGross?: number;
+  settledFee?: number;
+  settledNet?: number;
+  statementRef?: string;
+  receivedDate?: string;
   verifyId?: string;
   status: string;
   demo: boolean;
@@ -64,3 +70,23 @@ export const verifySchema = z
   });
 export type Staff = z.infer<typeof verifySchema>;
 export type Plan = z.infer<typeof planSchema>;
+
+const amount = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/, '请填写非负金额，最多两位小数');
+export const settlementSchema = z
+  .object({
+    statementRef: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_./:-]{1,80}$/, '请填写有效账单明细编号'),
+    receivedDate: z.iso.date('请选择到账日期'),
+    settledGross: amount.refine((v) => Number(v) > 0, '费前分账须大于零'),
+    settledFee: amount,
+    settledNet: amount,
+  })
+  .refine(
+    (v) =>
+      Math.round(Number(v.settledGross) * 100) - Math.round(Number(v.settledFee) * 100) ===
+      Math.round(Number(v.settledNet) * 100),
+    { message: '费前分账减手续费必须等于实际到账', path: ['settledNet'] },
+  );
+export type Settlement = z.infer<typeof settlementSchema>;

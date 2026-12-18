@@ -2032,3 +2032,24 @@ COMMENT ON COLUMN salon_douyin_plan.create_by IS '配置人ID';
 COMMENT ON COLUMN salon_douyin_plan.create_time IS '配置时间';
 CREATE INDEX IF NOT EXISTS idx_dy_plan ON salon_douyin_plan(tenant_id,store_id,poi_id,product_id,sku_id,id DESC);
 COMMENT ON COLUMN salon_order_payment.pay_method IS '支付方式（字典 pay_method，9为抖音团购应收）';
+
+-- PostgreSQL 抖音逐券手工核对
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS statement_ref varchar(80);
+COMMENT ON COLUMN salon_douyin_voucher.statement_ref IS '账单明细唯一编号';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_gross numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.settled_gross IS '账单费前分账金额（元）';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_fee numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.settled_fee IS '账单手续费（元）';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_net numeric(12,2);
+COMMENT ON COLUMN salon_douyin_voucher.settled_net IS '实际到账金额（元）';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS received_date date;
+COMMENT ON COLUMN salon_douyin_voucher.received_date IS '银行到账日期';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_by bigint;
+COMMENT ON COLUMN salon_douyin_voucher.settled_by IS '核对人ID';
+ALTER TABLE salon_douyin_voucher ADD COLUMN IF NOT EXISTS settled_at timestamp;
+COMMENT ON COLUMN salon_douyin_voucher.settled_at IS '核对时间';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_dy_statement ON salon_douyin_voucher(tenant_id,statement_ref)
+    WHERE deleted=0 AND statement_ref IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_dy_received ON salon_douyin_voucher(tenant_id,store_id,received_date)
+    WHERE deleted=0 AND received_date IS NOT NULL;

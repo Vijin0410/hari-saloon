@@ -13,6 +13,7 @@ import { prepareSchema, cancelSchema, type Ticket } from '@/features/douyin/mode
 import { Badge } from '@/shared/ui/Badge';
 import { Button } from '@/shared/ui/Button';
 import { Card } from '@/shared/ui/Card';
+import { SettlementDrawer } from '@/features/douyin/ui/SettlementDrawer';
 import { ServicePlan, ServiceVerify } from '@/features/douyin/ui/ServicePlan';
 import { formatCurrency as money } from '@/shared/lib/format';
 import type { Staff } from '@/features/douyin/model/douyinSchemas';
@@ -106,6 +107,7 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
   const prepare = useForm({ resolver: zodResolver(prepareSchema), defaultValues: { code: '' } });
   const cancel = useForm({ resolver: zodResolver(cancelSchema), defaultValues: { reason: '' } });
   const [choices, setChoices] = useState<Ticket[]>([]);
+  const [bill, setBill] = useState<Ticket>();
   const [binding, setBinding] = useState<Ticket>();
   const [target, setTarget] = useState<Ticket>();
   const [busy, setBusy] = useState(false);
@@ -329,8 +331,22 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                               : 'warning'
                         }
                       >
-                        {status[r.status]}
+                        {r.settledAt
+                          ? '已到账'
+                          : r.status === 'VERIFIED' && r.orderNo
+                            ? '待结算'
+                            : status[r.status]}
                       </Badge>
+                      {r.settledAt && can('biz:douyin:settle') && (
+                        <div className="max-w-48 break-all text-xs">
+                          {r.receivedDate} · {money(r.settledNet)}
+                          <br />
+                          {r.statementRef}
+                          <div className="whitespace-nowrap">
+                            费前 {money(r.settledGross)} · 手续费 {money(r.settledFee)}
+                          </div>
+                        </div>
+                      )}
                       {r.cancelReason && (
                         <div className="max-w-48 break-words text-xs">
                           {r.cancelReason} {r.cancelledAt}
@@ -343,15 +359,24 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                   title: '操作',
                   align: 'right',
                   render: (r) =>
-                    r.status === 'VERIFIED' && can('biz:douyin:cancel') ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => setTarget(r)}
-                      >
-                        撤销
-                      </Button>
+                    r.status === 'VERIFIED' && !r.settledAt ? (
+                      <div className="flex justify-end gap-1">
+                        {r.orderNo && can('biz:douyin:settle') && (
+                          <Button size="sm" disabled={busy} onClick={() => setBill(r)}>
+                            核对到账
+                          </Button>
+                        )}
+                        {can('biz:douyin:cancel') && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={busy}
+                            onClick={() => setTarget(r)}
+                          >
+                            撤销
+                          </Button>
+                        )}
+                      </div>
                     ) : !['VERIFIED', 'CANCELLED'].includes(r.status) &&
                       can('biz:douyin:verify') ? (
                       <Button size="sm" disabled={busy} onClick={() => change(r, 'check')}>
@@ -375,6 +400,17 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
           </>
         )}
       </Card>
+      {bill && (
+        <SettlementDrawer
+          ticket={bill}
+          close={() => setBill(undefined)}
+          saved={() => {
+            setBill(undefined);
+            setNotice('已核对到账，财报已更新');
+            reload();
+          }}
+        />
+      )}
       {binding && (
         <ServicePlan
           store={store}

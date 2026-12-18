@@ -693,7 +693,8 @@ SELECT v.*,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
  (271,270,'douyinList',4,NULL,NULL,'0,20,270','{"title":"查看核销台账"}','biz:douyin:list'),
  (272,270,'douyinVerify',4,NULL,NULL,'0,20,270','{"title":"验券与核销"}','biz:douyin:verify'),
  (273,270,'douyinCancel',4,NULL,NULL,'0,20,270','{"title":"撤销核销"}','biz:douyin:cancel'),
- (274,270,'douyinBind',4,NULL,NULL,'0,20,270','{"title":"绑定服务套餐"}','biz:douyin:bind')
+ (274,270,'douyinBind',4,NULL,NULL,'0,20,270','{"title":"绑定服务套餐"}','biz:douyin:bind'),
+ (275,270,'douyinSettle',4,NULL,NULL,'0,20,270','{"title":"核对团购到账"}','biz:douyin:settle')
 ) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id AND m.name=v.name AND m.deleted=0);
 
@@ -792,6 +793,7 @@ WITH RECURSIVE selected(role_id, menu_id) AS (
           'biz:commission:list',
           'biz:commission:confirm',
           'biz:douyin:cancel',
+          'biz:douyin:settle',
           'biz:douyin:bind'))
         OR (r.code = 'STORE_STAFF' AND m.perm IN (
           'biz:store:list',

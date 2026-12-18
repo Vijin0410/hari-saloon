@@ -67,6 +67,8 @@ export function ReportPanels({
               ['平台待对账金额', formatCurrency(s.unreconciledAmount)],
               ['平台结算到账', netText(s.platformSettleAmount)],
               ['银行到账', netText(s.bankSettleAmount)],
+              ['抖音待结算（核销日）', formatCurrency(s.douyinPending)],
+              ['抖音到账（到账日单列）', formatCurrency(s.douyinReceived)],
             ].map(([label, value]) => (
               <div key={label} className="min-w-0 rounded-lg bg-salon-paper p-3 dark:bg-zinc-900">
                 <p className="text-xs text-zinc-500">{label}</p>

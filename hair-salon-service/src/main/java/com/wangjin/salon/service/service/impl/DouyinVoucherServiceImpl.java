@@ -9,6 +9,7 @@ import com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper;
 import com.wangjin.salon.service.mapper.SalonStoreMapper;
 import com.wangjin.salon.service.model.entity.SalonDouyinVoucher;
 import com.wangjin.salon.service.model.form.DouyinPrepareForm;
+import com.wangjin.salon.service.model.form.DouyinSettlementForm;
 import com.wangjin.salon.service.model.form.DouyinPlanForm;
 import com.wangjin.salon.service.model.form.DouyinVerifyForm;
 import com.wangjin.salon.service.model.vo.DouyinLineVO;
@@ -72,7 +73,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
                         .ne(SalonDouyinVoucher::getStatus, "PREPARED")
                         .orderByDesc(SalonDouyinVoucher::getVerifiedAt, SalonDouyinVoucher::getId));
         Page<DouyinVoucherVO> result = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
-        result.setRecords(page.getRecords().stream().map(converter::toVO).toList());
+        result.setRecords(page.getRecords().stream().map(this::view).toList());
         return result;
     }
 
@@ -109,6 +110,19 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
         });
     }
 
+    private DouyinVoucherVO view(SalonDouyinVoucher row) {
+        var result = converter.toVO(row);
+        if (!SecurityUtils.getPermissions().contains("biz:douyin:settle")) {
+            result.setStatementRef(null);
+            result.setSettledBy(null);
+            result.setSettledNet(null);
+            result.setSettledFee(null);
+            result.setSettledGross(null);
+            result.setReceivedDate(null);
+        }
+        return result;
+    }
+
     private SalonDouyinVoucher load(Long id) {
         var row = mapper.selectById(id);
         if (row == null || !tenant().equals(row.getTenantId())) throw new BizException("记录不存在");
@@ -130,7 +144,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
                 .set(SalonDouyinVoucher::getStaffId, row.getStaffId())
                 .set(SalonDouyinVoucher::getAssistantId, row.getAssistantId())
                 .set(SalonDouyinVoucher::getExpectedAmount, row.getExpectedAmount());
-        else update.set(SalonDouyinVoucher::getCancelReason, reason)
+        else update.isNull(SalonDouyinVoucher::getSettledAt).set(SalonDouyinVoucher::getCancelReason, reason)
                 .set(SalonDouyinVoucher::getCancelBy, SecurityUtils.getUserId());
         try {
             if (mapper.update(null, update) != 1) throw new BizException("记录已变更，请刷新台账");
@@ -177,7 +191,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     public DouyinVoucherVO verify(Long id, DouyinVerifyForm form) {
         var row = load(id);
         if (!row.getCreateBy().equals(SecurityUtils.getUserId())) throw new BizException("请本人重新验券");
-        if ("VERIFIED".equals(row.getStatus())) return converter.toVO(row);
+        if ("VERIFIED".equals(row.getStatus())) return view(row);
         if (!"PREPARED".equals(row.getStatus()) || !row.getCreateTime().plusMinutes(5).isAfter(now()))
             throw new BizException("当前记录不可核销，请刷新台账或重新验券");
         orders.assign(row, form);
@@ -196,6 +210,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     public DouyinVoucherVO cancel(Long id, String reason) {
         var row = load(id);
         if ("CANCELLED".equals(row.getStatus())) return converter.toVO(row);
+        if (row.getSettledAt() != null) throw new BizException("已核对到账，不可撤销");
         if (!"VERIFIED".equals(row.getStatus()) || !row.getVerifiedAt().plusHours(1).isAfter(now()))
             throw new BizException("仅支持撤销一小时内核销成功的券");
         claim(row, "CANCELLING", reason);
@@ -206,6 +221,34 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
             state = "CANCEL_UNKNOWN";
         }
         return finish(row, new DouyinVoucherClient.Outcome(state, row.getVerifyId()));
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public DouyinVoucherVO settle(Long id, DouyinSettlementForm form) {
+        var row = mapper.selectOne(Wrappers.<SalonDouyinVoucher>lambdaQuery()
+                .eq(SalonDouyinVoucher::getTenantId, tenant()).eq(SalonDouyinVoucher::getId, id).last("FOR UPDATE"));
+        if (row == null) throw new BizException("记录不存在");
+        staffAccess(row.getStoreId());
+        if (!"VERIFIED".equals(row.getStatus()) || row.getOrderId() == null || row.getSettledAt() != null)
+            throw new BizException("仅可核对已开单且未到账的有效核销");
+        if (form.getSettledGross().subtract(form.getSettledFee()).compareTo(form.getSettledNet()) != 0)
+            throw new BizException("费前分账减手续费必须等于实际到账");
+        if (form.getReceivedDate().isBefore(row.getVerifiedAt().toLocalDate()) || form.getReceivedDate().isAfter(now().toLocalDate()))
+            throw new BizException("到账日期须在核销日至今天之间");
+        row.setStatementRef(form.getStatementRef());
+        row.setSettledGross(form.getSettledGross());
+        row.setSettledNet(form.getSettledNet());
+        row.setSettledFee(form.getSettledFee());
+        row.setReceivedDate(form.getReceivedDate());
+        row.setSettledBy(SecurityUtils.getUserId());
+        row.setSettledAt(now());
+        try {
+            mapper.updateById(row);
+        } catch (DuplicateKeyException e) {
+            throw new BizException("此账单明细已被核对，请核实编号");
+        }
+        return converter.toVO(row);
     }
 
     @Override

@@ -59,6 +59,8 @@ export interface FinanceSummary {
   unreconciledAmount: number;
   platformSettleAmount: number | null;
   bankSettleAmount: number | null;
+  douyinReceived?: number;
+  douyinPending?: number;
 }
 export interface FinanceChannel {
   payMethod: number;

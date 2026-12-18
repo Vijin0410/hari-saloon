@@ -111,4 +111,8 @@ public class FinanceSummaryVO {
     private BigDecimal platformSettleAmount;
     @Schema(description = "已匹配银行到账金额；缺凭证时为空")
     private BigDecimal bankSettleAmount;
+    @Schema(description = "按银行到账日期单列的抖音手工核对金额")
+    private BigDecimal douyinReceived = BigDecimal.ZERO;
+    @Schema(description = "按核销日期统计的抖音未结预计应收")
+    private BigDecimal douyinPending = BigDecimal.ZERO;
 }

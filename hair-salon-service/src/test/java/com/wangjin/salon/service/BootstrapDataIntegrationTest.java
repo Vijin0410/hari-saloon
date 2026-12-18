@@ -137,7 +137,7 @@ public class BootstrapDataIntegrationTest {
         assertEquals(count("sys_menu"), count("sys_role_menu"));
         assertEquals(0, count("salon_store")); assertEquals(0, count("salon_service")); assertEquals(0, count("salon_recharge_activity"));
         assertEquals(6, count("salon_member_level")); assertEquals(6, count("salon_member_tag"));
-        assertEquals(11, count("sys_dict_type")); assertEquals(57, count("sys_dict"));
+        assertEquals(11, count("sys_dict_type")); assertEquals(58, count("sys_dict"));
         assertTrue(jdbc.queryForObject("SELECT password FROM sys_user WHERE id=1", String.class).startsWith("$2a$"));
         String suppliedPassword = System.getenv("SALON_TEST_SYSTEM_PASSWORD");
         if (suppliedPassword != null) {
@@ -155,7 +155,7 @@ public class BootstrapDataIntegrationTest {
         execute("schema.sql"); execute("init_data.sql"); execute("init_data.sql");
         assertEquals(changed, jdbc.queryForObject("SELECT password FROM sys_user WHERE id=1", String.class));
         assertEquals(1, count("sys_user")); assertEquals(count("sys_menu"), count("sys_role_menu"));
-        assertEquals(57, count("sys_dict"));
+        assertEquals(58, count("sys_dict"));
     }
 
     @Test public void tenantProvisionCreatesThreeRolesAndCompleteMenusAndCopiesTemplates() {
@@ -170,6 +170,9 @@ public class BootstrapDataIntegrationTest {
             long roleId = jdbc.queryForObject("SELECT id FROM sys_role WHERE tenant_id=? AND code=?", Long.class, tenantId, code.getCode());
             Set<Long> actual = new HashSet<>(jdbc.queryForList("SELECT menu_id FROM sys_role_menu WHERE role_id=?", Long.class, roleId));
             assertEquals(new HashSet<>(PresetRoleMenus.resolve(code, menus)), actual);
+            assertEquals(code == RoleCodes.STORE_STAFF ? 0 : 2, jdbc.queryForObject(
+                    "SELECT count(*) FROM sys_role_menu rm JOIN sys_menu m ON rm.menu_id=m.id WHERE rm.role_id=? AND m.perm IN ('biz:douyin:bind','biz:douyin:settle')",
+                    Integer.class, roleId).intValue());
         }
         String encoded = jdbc.queryForObject("SELECT password FROM sys_user WHERE tenant_id=?", String.class, tenantId);
         assertTrue(context.getBean(PasswordEncoder.class).matches("default_password", encoded));
@@ -178,7 +181,8 @@ public class BootstrapDataIntegrationTest {
         assertEquals(6, jdbc.queryForObject("SELECT count(*) FROM salon_member_level WHERE tenant_id=?", Integer.class, tenantId).intValue());
         assertEquals(6, jdbc.queryForObject("SELECT count(*) FROM salon_member_tag WHERE tenant_id=?", Integer.class, tenantId).intValue());
         assertEquals(3, jdbc.queryForObject("SELECT count(*) FROM sys_dict_type WHERE tenant_id=?", Integer.class, tenantId).intValue());
-        assertEquals(12, jdbc.queryForObject("SELECT count(*) FROM sys_dict WHERE tenant_id=?", Integer.class, tenantId).intValue());
+        assertEquals("抖音团购", jdbc.queryForObject("SELECT name FROM sys_dict WHERE tenant_id=? AND type_code='pay_method' AND value='9'", String.class, tenantId));
+        assertEquals(13, jdbc.queryForObject("SELECT count(*) FROM sys_dict WHERE tenant_id=?", Integer.class, tenantId).intValue());
         TenantContextRunner.run(tenantId, () -> {
             var auth = context.getBean(SysUserService.class).getUserAuthInfo("admin", tenantId);
             assertTrue(auth.getRoles().contains("TENANT_ADMIN"));

@@ -10,6 +10,12 @@
 - 真实单店先申请[团购核销](https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/life-service-ability/life.capacity/verify.introduce)，在抖音来客完成应用授权和门店映射。进程环境设置 `SALON_DOUYIN_POI_<租户ID>_<门店ID>` 为数字 POI，`SALON_DOUYIN_ACCESS_TOKEN_<租户ID>` 为应用 client_token，使用独立配置的支付加密密钥。当前需外部供应和更新令牌，禁将真实令牌、密钥写入仓库。
 - 仅用于普通单次服务券，不得把代金券、次卡或充值券绑定为服务。平台商品标识不保证包含可识别的储值业务类型，须由店长审核。接入流程参考[验券准备](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.prepare)、[验券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.verify)、[查券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.get)、[撤销](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.cancel)。真实商户使用前须在测试应用核验字段及授权范围。未知核销不自动归因，撤销只根据匹配的核销流水确认。
 
+### 抖音到账核对
+
+核销台账由店长或管理员点击“核对到账”。逐券核实平台订单号、核销流水、账单明细唯一编号和银行入账日期，再录入费前分账、手续费及实际到账。仅支持可逐券勾稽、费前分账减手续费等于到账的场景。无凭证、整批无法拆清、其他扣款或存在争议时保持待结算。确认后不能在页面重记或撤销，暂不支持账单更正。普通员工无对账权限，台账只显示到账状态。
+
+消费订单与支付方式汇总保留预计费前应收，服务及提成按套餐分项快照处理。按核销日回填费前收入、手续费及净收入，已日结的日期需复核快照差异。按到账日单列“抖音到账”，不进入普通收银外部净收款，不要将同一笔另记现金或导入其他支付渠道。该动作只核对已有分账，不向平台发起分账或转账。
+
 ### 员工小程序复用约定
 
 员工端扫码后把原文放在 POST /api/v1/douyin-vouchers/prepare 的 code 字段，同时提交 storeId。只展示返回的可用券，店员明确确认后才调用 /{id}/verify。每次操作由服务端根据员工登录身份、菜单权限和有效在店绑定校验。管理员如需核销或撤销也必须绑定门店。禁止在小程序保存平台令牌、代替服务端解析短链或记录扫码原文。
@@ -22,7 +28,8 @@
 
 - 工作量按已支付订单行当前人员和数量统计，含助理及不计提成服务。退款不删除已完成工作。商品销售按成交件数和退款前小计，充值按本金统计。
 - 净提成按业务日累计个人已定价金额，包含待确认、退款与归属更正。已结算单列。按明细类型筛选不改变顶部全期汇总。更正可能改变原单工作量，原计提和更正行分别留痕。
-- 当日样例含 5 次服务、2 件商品、1 笔充值。服务提成 16 + 32 + 6.40 + 12 − 6 = 60.40 元，商品和充值各 10 元，合计 80.40 元。全店消费 878 元、退款 30 元、充值本金 500 元，消费收入 848 元，净现金流 1348 元。
+- 初始样例（未加入团购）含 5 次服务、2 件商品、1 笔充值。服务提成 16 + 32 + 6.40 + 12 − 6 = 60.40 元，商品和充值各 10 元，合计 80.40 元。全店消费 878 元、退款 30 元、充值本金 500 元，消费收入 848 元，净现金流 1348 元。
+- 加入团购验收数据后，880001 已核销到账，880002 的洗剪吹已撤销，可重验。发型师当日服务 6 次、净提成 88.40 元。湖滨店 12 月截至 18 日净收入 1137.50 元，含抖音 49.50 元，外部净收款 1588 元。
 - `scripts/audit_member_discount_data.py` 只读运行。可传 `--start-date YYYY-MM-DD --end-date YYYY-MM-DD`，默认覆盖最早交易至上海当天。区间内的订单数、实收、面额与财务 SQL 对比结果见 `orderSummaryDifferences`。订单、储值及 `performance` 完整性检查始终覆盖全库，主助分配核对原始业绩额，不推断历史工资。
 
 ## 收银金额契约

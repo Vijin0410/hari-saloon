@@ -67,4 +67,18 @@ public class DouyinVoucherVO {
     private java.math.BigDecimal expectedAmount;
     @Schema(description = "本店套餐明细")
     private java.util.List<DouyinLineVO> items;
+    @Schema(description = "账单明细唯一编号")
+    private String statementRef;
+    @Schema(description = "账单费前分账金额（元）")
+    private java.math.BigDecimal settledGross;
+    @Schema(description = "账单手续费（元）")
+    private java.math.BigDecimal settledFee;
+    @Schema(description = "实际到账金额（元）")
+    private java.math.BigDecimal settledNet;
+    @Schema(description = "银行到账日期")
+    private java.time.LocalDate receivedDate;
+    @Schema(description = "核对人ID")
+    private Long settledBy;
+    @Schema(description = "核对时间")
+    private java.time.LocalDateTime settledAt;
 }

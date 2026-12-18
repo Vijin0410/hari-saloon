@@ -52,6 +52,12 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
             throw new BizException("无权操作该门店");
     }
 
+    private void staffAccess(Long storeId) {
+        access(storeId);
+        if (!mapper.activeStaff(tenant(), storeId, SecurityUtils.getUserId()))
+            throw new BizException("只允许本店在职员工操作团购券");
+    }
+
     @Override
     public Page<DouyinVoucherVO> page(DouyinVoucherQuery q) {
         access(q.getStoreId());
@@ -69,7 +75,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     @Override
     @Transactional(propagation = Propagation.NEVER)
     public List<DouyinVoucherVO> prepare(DouyinPrepareForm form) {
-        access(form.getStoreId());
+        staffAccess(form.getStoreId());
         String poi = client.poi(tenant(), form.getStoreId());
         var preparation = client.prepare(tenant(), poi, form.getCode());
         String batch = UUID.randomUUID().toString();
@@ -98,7 +104,7 @@ public class DouyinVoucherServiceImpl implements DouyinVoucherService {
     private SalonDouyinVoucher load(Long id) {
         var row = mapper.selectById(id);
         if (row == null || !tenant().equals(row.getTenantId())) throw new BizException("记录不存在");
-        access(row.getStoreId());
+        staffAccess(row.getStoreId());
         if (!row.getPoiId().equals(client.poi(tenant(), row.getStoreId())))
             throw new BizException("门店绑定已变更，请核对原渠道");
         return row;

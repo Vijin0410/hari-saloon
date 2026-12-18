@@ -30,10 +30,15 @@ public class DouyinVoucherIntegrationTest {
                     var service = context.getBean(DouyinVoucherService.class);
                     var db = new JdbcTemplate(context.getBean(DataSource.class));
                     SimulationSupport.login(1,5,"STORE_STAFF");
+                    db.update("INSERT INTO sys_user(id,tenant_id,username,password) VALUES(5,1,'main','test'),(6,1,'assistant','test')");
+                    db.update("INSERT INTO salon_store_user(id,tenant_id,store_id,user_id) VALUES(1,1,1,5),(2,1,1,6)");
                     var form = new DouyinPrepareForm();
                     form.setStoreId(2L); form.setCode("880002");
                     assertThrows(RuntimeException.class, () -> service.prepare(form));
                     form.setStoreId(1L);
+                    SimulationSupport.login(1,9,"TENANT_ADMIN");
+                    assertThrows(RuntimeException.class, () -> service.prepare(form));
+                    SimulationSupport.login(1,5,"STORE_STAFF");
                     var tickets = service.prepare(form);
                     assertEquals(2,tickets.size());
                     Long id = tickets.get(0).getId();
@@ -42,6 +47,9 @@ public class DouyinVoucherIntegrationTest {
                     SimulationSupport.login(2,5,"TENANT_ADMIN");
                     assertThrows(RuntimeException.class, () -> service.verify(id));
                     SimulationSupport.login(1,5,"STORE_MANAGER");
+                    db.update("UPDATE sys_user SET status=0 WHERE id=5");
+                    assertThrows(RuntimeException.class, () -> service.verify(id));
+                    db.update("UPDATE sys_user SET status=1 WHERE id=5");
                     var verified = service.verify(id);
                     assertEquals("VERIFIED", verified.getStatus());
                     assertEquals(verified.getVerifyId(),service.verify(id).getVerifyId());

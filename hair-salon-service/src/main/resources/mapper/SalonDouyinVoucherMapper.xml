@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.wangjin.salon.service.mapper.SalonDouyinVoucherMapper">
+    <!-- PostgreSQL：写操作须在店，不能用仅有全店数据范围的账号代为核销。 -->
+    <select id="activeStaff" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM sys_user u
+            JOIN salon_store_user su ON su.tenant_id=u.tenant_id AND su.user_id=u.id AND su.deleted=0
+            JOIN salon_store s ON s.tenant_id=u.tenant_id AND s.id=su.store_id AND s.deleted=0 AND s.status=1
+            WHERE u.tenant_id=#{tenantId} AND u.id=#{userId} AND u.deleted=0 AND u.status=1
+              AND su.store_id=#{storeId}
+        )
+    </select>
+</mapper>

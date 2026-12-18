@@ -10,6 +10,12 @@
 - 真实单店先申请[团购核销](https://developer.open-douyin.com/docs/resource/zh-CN/dop/ability/life-service-ability/life.capacity/verify.introduce)，在抖音来客完成应用授权和门店映射。进程环境设置 `SALON_DOUYIN_POI_<租户ID>_<门店ID>` 为数字 POI，`SALON_DOUYIN_ACCESS_TOKEN_<租户ID>` 为应用 client_token，使用独立配置的支付加密密钥。当前需外部供应和更新令牌，禁将真实令牌、密钥写入仓库。
 - 仅针对普通单次数字券。接入流程参考[验券准备](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.prepare)、[验券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.verify)、[查券](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.get)、[撤销](https://developer.open-douyin.com/docs/resource/zh-CN/local-life/develop/OpenAPI/general-capabilities/life.capacity.fulfilment/certificate.cancel)。真实商户使用前须在测试应用核验字段及授权范围。未知核销不自动归因，撤销只根据匹配的核销流水确认。
 
+### 员工小程序复用约定
+
+员工端扫码后把原文放在 POST /api/v1/douyin-vouchers/prepare 的 code 字段，同时提交 storeId。只展示返回的可用券，店员明确确认后才调用 /{id}/verify。每次操作由服务端根据员工登录身份、菜单权限和有效在店绑定校验。管理员如需核销或撤销也必须绑定门店。禁止在小程序保存平台令牌、代替服务端解析短链或记录扫码原文。
+
+未来顾客端须使用独立登录签发和校验链路、限定令牌受众及顾客路由白名单，禁止把会员标识映射到员工登录上下文或签发后台权限。即使会员与员工数字 ID 相同，顾客凭证访问任一员工接口也须拒绝。上线前验证顾客、离店员工、无授权、跨租户和跨店场景。当前只有后台员工登录。
+
 ## 本人工作台验收
 
 本地门店入口 `/login` 选择“我的业绩·模拟美发店”（`work_demo_20261218`），使用 `stylist_a1`，本次凭证只在本机 `hair-salon-service/target/personal/accounts.local.json`。进入“我的业绩”选择 2026-12-18。预置角色通过 `biz:myWork:list` 获取菜单，自定义角色需分配菜单及查看按钮。本人历史仅含当前可见门店。

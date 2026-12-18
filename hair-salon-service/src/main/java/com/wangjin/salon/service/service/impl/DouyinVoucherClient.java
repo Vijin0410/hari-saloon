@@ -10,13 +10,15 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
 import java.net.http.HttpClient;
+import org.springframework.web.util.UriUtils;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.*;
 
-/** 只支持抖音发码的普通单次团购。固定平台地址，不访问用户输入的短链。 */
+/** 只支持抖音发码的普通单次团购。仅请求固定平台域名，不跟随短链跳转。 */
 @Component
 @RequiredArgsConstructor
 public class DouyinVoucherClient {
@@ -47,7 +49,40 @@ public class DouyinVoucherClient {
             if ("880002".equals(code)) tickets.add(new Ticket("TEST-2-B", "头皮舒缓护理 · 单人", "demo-b"));
             return new Preparation(UUID.randomUUID().toString(), tickets);
         }
-        return parsePreparation(call(tenant, "prepare", Map.of("code", code, "poi_id", poi), null));
+        Map<String,String> query = code.matches("[0-9]{6,32}") ? Map.of("code", code, "poi_id", poi)
+                : Map.of("encrypted_data", scan(code), "poi_id", poi);
+        return parsePreparation(call(tenant, "prepare", query, null));
+    }
+
+    private String scan(String code) {
+        if (!code.matches("https://v[.]douyin[.]com/[a-zA-Z0-9_-]+/?"))
+            throw new BizException("请扫描抖音团购码");
+        // 单次请求不带授权头。只解析 Location，不请求跳转目标或下载页面。
+        var request = HttpRequest.newBuilder(URI.create(code)).timeout(Duration.ofSeconds(5)).build();
+        try {
+            var response = http.send(request, HttpResponse.BodyHandlers.discarding());
+            if (response.statusCode() / 100 == 3)
+                return scanObject(response.headers().firstValue("Location").orElse(""));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.io.IOException e) {
+            throw new BizException("短链解析失败，请手输券码");
+        }
+        throw new BizException("未识别抖音团购码，请刷新或手输券码");
+    }
+
+    static String scanObject(String location) {
+        try {
+            String query = URI.create(location).getRawQuery();
+            if (query != null) {
+                var values = Arrays.stream(query.split("&")).filter(q -> q.startsWith("object_id="))
+                        .map(q -> UriUtils.decode(q.substring(10), java.nio.charset.StandardCharsets.UTF_8)).toList();
+                if (values.size() == 1 && values.get(0).matches("[A-Za-z0-9+/=_-]+")) return values.get(0);
+            }
+        } catch (IllegalArgumentException ignored) {
+            // 不在错误消息中回显含券凭证的链接。
+        }
+        throw new BizException("二维码无法识别，请手输券码");
     }
 
     static Preparation parsePreparation(JsonNode data) {

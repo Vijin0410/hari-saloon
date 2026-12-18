@@ -1,5 +1,5 @@
 /**
- * 收银员手输团购券、选择套餐并二次确认。店长可按核销流水撤销，未知结果只允许查验。
+ * 收银员扫描或手输团购券、选择套餐并二次确认。店长可按核销流水撤销，未知结果只允许查验。
  */
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -173,21 +173,17 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
           <form onSubmit={inspect} className="flex flex-wrap items-end gap-3">
             <Field
               className="min-w-0 max-w-lg flex-1 basis-64"
-              label="顾客出示的数字券码"
+              label="扫描抖音团购码或手输数字券码"
               error={prepare.formState.errors.code?.message}
             >
               <Input
                 autoComplete="off"
-                inputMode="numeric"
                 type="text"
                 clearable
-                placeholder="输入数字券码，保留开头的 0"
+                placeholder="扫码后回车查验，保留券码开头的 0"
                 disabled={busy || prepare.formState.isSubmitting}
                 invalid={!!prepare.formState.errors.code}
                 {...prepare.register('code', { onChange: () => setChoices([]) })}
-                onInput={(e) => {
-                  e.currentTarget.value = e.currentTarget.value.replace(/[^0-9]/g, '');
-                }}
               />
             </Field>
             <Button

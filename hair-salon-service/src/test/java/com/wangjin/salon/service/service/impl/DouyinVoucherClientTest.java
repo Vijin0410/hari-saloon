@@ -19,6 +19,18 @@ public class DouyinVoucherClientTest {
                 """),"123").status());
     }
 
+    @Test public void scanDecodesExactlyOnce() throws Exception {
+        assertEquals("AA+B+/=", DouyinVoucherClient.scanObject("https://example.org/?a=1&object_id=AA+B%2B%2F%3D&b=2"));
+        for (String url : new String[]{"", "?object_id=", "?object_id=a&object_id=b", "?object_id=%zz"})
+            assertThrows(RuntimeException.class, () -> DouyinVoucherClient.scanObject(url));
+        var pattern = com.wangjin.salon.service.model.form.DouyinPrepareForm.class.getDeclaredField("code")
+                .getAnnotation(jakarta.validation.constraints.Pattern.class).regexp();
+        assertTrue("000012".matches(pattern));
+        assertTrue("https://v.douyin.com/a_2-b/".matches(pattern));
+        assertFalse("https://v.douyin.com.example.org/abc".matches(pattern));
+        assertFalse("https://v.douyin.com/../".matches(pattern));
+    }
+
     @Test public void rejectsEmptyAndMultiUseCertificates() throws Exception {
         var data = json.readTree("""
                 {"verify_token":"sample","certificates":[

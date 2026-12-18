@@ -12,7 +12,7 @@ public class DouyinPrepareForm {
     @NotNull @Positive
     private Long storeId;
 
-    @Schema(description = "手输券码")
-    @NotBlank @Pattern(regexp = "[0-9]{6,32}", message = "请输入6至32位数字券码")
+    @Schema(description = "数字券码或抖音扫码短链")
+    @NotBlank @Pattern(regexp = "[0-9]{6,32}|https://v[.]douyin[.]com/[a-zA-Z0-9_-]+/?", message = "请输入6至32位数字券码或扫描抖音团购码")
     private String code;
 }

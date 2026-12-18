@@ -1,3 +1,4 @@
+import { TradeNo } from '@/shared/ui/TradeNo';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Search } from 'lucide-react';
 import { orderApi } from '@/shared/api/modules/orderApi';
@@ -97,7 +98,7 @@ export function OrderRecords({ refreshKey }: { refreshKey: number }) {
           onClick={() => setDetailId(String(r.id))}
           type="button"
         >
-          {r.orderNo}
+          <TradeNo no={r.orderNo} />
         </button>
       ),
     },

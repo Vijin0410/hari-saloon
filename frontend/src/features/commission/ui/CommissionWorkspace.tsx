@@ -1,3 +1,4 @@
+import { TradeNo } from '@/shared/ui/TradeNo';
 /** 员工绩效工作区：独立劳动基数、原规则退款回冲、确认与月结，支持明细CSV导出。 */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
@@ -225,7 +226,7 @@ export function CommissionWorkspace() {
       render: (r) => (
         <div>
           {SOURCE[r.sourceType]}
-          <div className="text-xs text-zinc-500">{r.sourceNo}</div>
+          <div className="text-xs text-zinc-500"><TradeNo no={r.sourceNo} /></div>
         </div>
       ),
     },

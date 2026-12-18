@@ -1,3 +1,4 @@
+import { TradeNo } from '@/shared/ui/TradeNo';
 /**
  * 发型师、助理和销售核对本人今日工作。先看提成与工作量，再按业务分类逐笔核对。
  * 期间汇总不随明细分页或分类改变，抽屉只显示本人相关字段。
@@ -101,7 +102,7 @@ export function MyWorkPage() {
           <span className="font-semibold">
             {r.itemName || categories[r.sourceType]} {r.quantity != null && '× ' + r.quantity}
           </span>
-          <span className="mt-1 block text-xs text-zinc-500">{r.sourceNo}</span>
+          <span className="mt-1 block text-xs text-zinc-500"><TradeNo no={r.sourceNo} /></span>
           <span className="block text-xs text-zinc-500 sm:hidden">
             {when(r)} · {activity(r)}
           </span>

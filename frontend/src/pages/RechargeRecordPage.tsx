@@ -1,3 +1,4 @@
+import { TradeNo } from '@/shared/ui/TradeNo';
 import { getDictText } from '@/shared/lib/dict';
 import { useCallback, useEffect, useState } from 'react';
 import { Search } from 'lucide-react';
@@ -177,7 +178,7 @@ export function RechargeRecordPage() {
           onClick={() => setDetailId(String(r.id))}
           type="button"
         >
-          {r.rechargeNo}
+          <TradeNo no={r.rechargeNo} />
         </button>
       ),
     },

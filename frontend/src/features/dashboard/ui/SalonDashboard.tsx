@@ -1,3 +1,4 @@
+import { TradeNo } from '@/shared/ui/TradeNo';
 import { getDictText } from '@/shared/lib/dict';
 import { BusinessOverview } from '@/features/finance/ui/BusinessOverview';
 import { useEffect, useState } from 'react';
@@ -343,7 +344,7 @@ export function SalonDashboard() {
                         </span>
                       </p>
                       <p className="mt-1 truncate text-[11px] text-zinc-400">
-                        {order.orderNo} · {formatDateTime(order.createTime)}
+                        <TradeNo no={order.orderNo} /> · {formatDateTime(order.createTime)}
                       </p>
                     </div>
                     <div className="shrink-0 space-y-1.5 text-right">

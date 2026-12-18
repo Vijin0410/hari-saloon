@@ -1,3 +1,4 @@
+import { TradeNo } from '@/shared/ui/TradeNo';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -432,7 +433,7 @@ export function FinanceWorkspace({ mode }: { mode: 'finance' | 'reports' }) {
                   render: (r) => (
                     <div>
                       <p>{KIND[r.kind]}</p>
-                      <p className="mt-1 text-xs text-zinc-500">{r.bizNo}</p>
+                      <p className="mt-1 text-xs text-zinc-500"><TradeNo no={r.bizNo} /></p>
                       {r.relatedNo ? (
                         <p className="text-xs text-zinc-500">原单：{r.relatedNo}</p>
                       ) : null}

@@ -9,6 +9,8 @@ export interface Entry {
   phone: string;
   startAt: string;
   endAt: string;
+  walkIn: boolean;
+  cancelReason?: string;
   kind: string;
   state: string;
   message: string;
@@ -20,13 +22,22 @@ interface Option {
   duration?: number;
 }
 export interface Agenda {
+  reception: {
+    staffId: string;
+    name: string;
+    count: number;
+    lastStart?: string;
+    startAt: string;
+    endAt: string;
+  }[];
   staff: Option[];
   services: Option[];
   entries: Entry[];
   notices: Entry[];
   slots: Record<string, string[]>;
 }
-export type Action = 'shift' | 'book' | 'move' | 'remove' | 'cancel' | 'done' | 'contacted';
+export type Action =
+  'walk-in' | 'shift' | 'book' | 'move' | 'remove' | 'cancel' | 'done' | 'contacted';
 export interface Edit {
   action: Action;
   row?: Entry;

@@ -302,7 +302,7 @@
 - 2026-07-29: 租户事务开通；登录 tenantCode；deptId 必填+越权；默认密码可配；salon_store/salon_member + 前端租户/门店/会员页
 - 2026-07-28: user/role/menu 按钮种子 + 三 Controller `@PreAuthorize`；perms 走 JWT authorities
 
-- /trade/agenda 排班与预约。/api/v1/agenda/day 按门店日期及服务返回可约时间；biz:agenda:list、shift、book 分权，班次和预约按员工行加锁。
+- /trade/agenda 排班与预约。/api/v1/agenda/day 按门店日期及服务返回可约时间；biz:agenda:list、shift、book 分权，班次和预约按员工行加锁。当天选服务后 reception 返回可立即接待员工。POST /api/v1/agenda/walk-in/add 复用 biz:agenda:book，提交 storeId、staffId、serviceId，服务器按上海时间登记现场散客。
 
 - 抖音 /probe、/sync 和更正沿用 biz:douyin:settle。更正需 version 与 reason，接入配置见 docs/douyin-guide.md。
 

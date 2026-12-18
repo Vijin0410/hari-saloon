@@ -8,6 +8,7 @@ public interface AgendaService {
     AgendaVO day(AgendaQuery query);
     void shift(ShiftForm form);
     void book(BookingForm form);
+    void walkIn(WalkInForm form);
     void change(Long store, Long id, AgendaChangeForm form, String action);
     void contacted(Long store, Long id);
 }

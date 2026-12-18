@@ -42,6 +42,14 @@ public class AgendaController {
         return Result.judge(true);
     }
 
+    @PostMapping("/walk-in/add")
+    @Operation(summary="按当前时间登记现场散客")
+    @PreAuthorize("hasAuthority('biz:agenda:book')")
+    public Result<Void> walkIn(@Valid @RequestBody WalkInForm form) {
+        service.walkIn(form);
+        return Result.judge(true);
+    }
+
     @PostMapping("/{id}/remove")
     @Operation(summary="移除班次")
     @PreAuthorize("hasAuthority('biz:agenda:shift')")

@@ -2229,3 +2229,11 @@ COMMENT ON COLUMN salon_month_cost.paid_commission IS '发放时提成快照';
 
 CREATE UNIQUE INDEX IF NOT EXISTS uk_month_salary ON salon_month_cost(tenant_id,store_id,period,staff_id) WHERE void_at IS NULL AND staff_id IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uk_month_evidence ON salon_month_cost(tenant_id,store_id,period,evidence) WHERE void_at IS NULL;
+
+-- 2026-12-18 散客轮牌。依赖排班与预约表，历史班次与指定预约保持原处理方式。
+ALTER TABLE salon_agenda ADD COLUMN IF NOT EXISTS walk_in boolean NOT NULL DEFAULT false;
+COMMENT ON COLUMN salon_agenda.walk_in IS '是否为现场散客接待';
+
+-- 2026-12-18 散客接待取消原因。依赖 salon_agenda，历史记录不回填。
+ALTER TABLE salon_agenda ADD COLUMN IF NOT EXISTS cancel_reason varchar(120);
+COMMENT ON COLUMN salon_agenda.cancel_reason IS '日程取消原因';

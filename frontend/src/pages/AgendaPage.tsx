@@ -28,6 +28,7 @@ const today = () =>
 const labels = {
   shift: '添加班次',
   book: '登记预约',
+  'walk-in': '接待散客',
   move: '调整时间',
   remove: '移除班次',
   cancel: '取消预约',
@@ -87,6 +88,11 @@ export function AgendaPage() {
     setError('');
     refresh((n) => n + 1);
   }
+  useEffect(() => {
+    if (!service || !book || edit || date !== today()) return;
+    const timer = window.setInterval(() => refresh((n) => n + 1), 60000);
+    return () => window.clearInterval(timer);
+  }, [service, book, edit, date]);
   const rows = data?.entries.filter((r) => r.kind === 'BOOK') ?? [];
   return (
     <div className="space-y-4">
@@ -176,11 +182,20 @@ export function AgendaPage() {
               ))}
             </Card>
           )}
-          <Card title={'当日预约 · ' + rows.filter((r) => r.state === 'ACTIVE').length + ' 待服务'}>
+          <Card
+            title={
+              '当日日程 · 预约待服务 ' +
+              rows.filter((r) => r.state === 'ACTIVE' && !r.walkIn).length +
+              ' · 散客接待中 ' +
+              rows.filter((r) => r.state === 'ACTIVE' && r.walkIn).length
+            }
+          >
             <Table<Entry>
               data={rows}
               rowKey={(r) => r.id}
-              empty={<EmptyState title="暂无预约" description="在下方选择项目和空档登记预约。" />}
+              empty={
+                <EmptyState title="暂无接待或预约" description="在下方选择项目和空档登记预约。" />
+              }
               columns={[
                 {
                   title: '时段',
@@ -205,6 +220,9 @@ export function AgendaPage() {
                     <>
                       {r.guest ?? '暂无'}
                       <div>{r.phone}</div>
+                      {r.cancelReason && (
+                        <div className="text-xs text-zinc-500">取消原因 · {r.cancelReason}</div>
+                      )}
                     </>
                   ),
                 },
@@ -212,7 +230,13 @@ export function AgendaPage() {
                   title: '状态',
                   render: (r) => (
                     <Badge tone={r.state === 'ACTIVE' ? 'info' : 'neutral'}>
-                      {r.state === 'ACTIVE' ? '待服务' : r.state === 'DONE' ? '已完成' : '已取消'}
+                      {r.state === 'ACTIVE'
+                        ? r.walkIn
+                          ? '接待中'
+                          : '待服务'
+                        : r.state === 'DONE'
+                          ? '已完成'
+                          : '已取消'}
                     </Badge>
                   ),
                 },
@@ -221,16 +245,18 @@ export function AgendaPage() {
                   render: (row) =>
                     book && row.state === 'ACTIVE' ? (
                       <div className="flex">
-                        {(['move', 'done', 'cancel'] as const).map((action) => (
-                          <Button
-                            key={action}
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setEdit({ action, row })}
-                          >
-                            {labels[action]}
-                          </Button>
-                        ))}
+                        {(['move', 'done', 'cancel'] as const)
+                          .filter((action) => !row.walkIn || action !== 'move')
+                          .map((action) => (
+                            <Button
+                              key={action}
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setEdit({ action, row })}
+                            >
+                              {actionLabel(action, row)}
+                            </Button>
+                          ))}
                       </div>
                     ) : (
                       '暂无'
@@ -257,6 +283,53 @@ export function AgendaPage() {
               ))}
             </Select>
             {!data.services.length && <p>请为启用的服务设置时长。</p>}
+            {service && book && date === today() && (
+              <section className="mt-4 rounded-lg bg-violet-50 p-4 dark:bg-violet-950/30">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <strong>散客轮牌</strong>
+                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
+                    仅显示现在能做完项目的员工 · 接待次数少、上次接待早的优先
+                  </span>
+                </div>
+                {!data.reception?.length && (
+                  <p className="mt-2 text-sm">暂无可立即接待的员工，可在下方选择预约时段。</p>
+                )}
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {data.reception?.map((item, index) => (
+                    <div
+                      key={item.staffId}
+                      className="mt-3 rounded-lg bg-white p-3 dark:bg-zinc-900"
+                    >
+                      <div className="flex items-center gap-2">
+                        <strong>{item.name}</strong>
+                        {index === 0 && <Badge tone="success">推荐</Badge>}
+                        <span className="ml-auto text-sm">
+                          {item.startAt} – {item.endAt}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm">
+                          今日接待 {item.count} 次 {item.lastStart && ' · 上次 ' + item.lastStart}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant={index === 0 ? 'primary' : 'secondary'}
+                          onClick={() =>
+                            setEdit({
+                              action: 'walk-in',
+                              staffId: item.staffId,
+                              startAt: item.startAt,
+                            })
+                          }
+                        >
+                          接待散客
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             {data.staff.map((u) => (
               <div key={u.id} className="mt-4 border-t border-salon-line pt-3 dark:border-zinc-700">
                 <div className="flex flex-wrap items-center gap-3">
@@ -323,6 +396,12 @@ export function AgendaPage() {
     </div>
   );
 }
+function actionLabel(action: Edit['action'], row?: Entry) {
+  if (row?.walkIn && action === 'done') return '完成接待';
+  if (row?.walkIn && action === 'cancel') return '取消接待';
+  return labels[action];
+}
+
 function Editor({
   data,
   edit,
@@ -383,7 +462,7 @@ function Editor({
       onClose={() => {
         if (!isSubmitting) close();
       }}
-      title={labels[action]}
+      title={actionLabel(action, row)}
     >
       <form
         className="space-y-4"
@@ -393,15 +472,17 @@ function Editor({
             const body =
               action === 'shift'
                 ? { ...common, endAt: v.endAt }
-                : action === 'book'
-                  ? { ...common, serviceId: service, guest: v.guest, phone: v.phone }
-                  : action === 'contacted'
-                    ? {}
-                    : {
-                        version: row?.version,
-                        reason: v.reason || labels[action],
-                        ...(action === 'move' ? { workDay: v.workDay, startAt: v.startAt } : {}),
-                      };
+                : action === 'walk-in'
+                  ? { staffId: v.staffId, serviceId: service }
+                  : action === 'book'
+                    ? { ...common, serviceId: service, guest: v.guest, phone: v.phone }
+                    : action === 'contacted'
+                      ? {}
+                      : {
+                          version: row?.version,
+                          reason: v.reason || labels[action],
+                          ...(action === 'move' ? { workDay: v.workDay, startAt: v.startAt } : {}),
+                        };
             await api.save(edit, store, body);
             saved(v.workDay);
           } catch (e) {
@@ -425,6 +506,11 @@ function Editor({
                 .join(' · ')}
           </p>
         </Card>
+        {action === 'walk-in' && (
+          <p className="text-sm">
+            从确认时开始占用服务时段，无需填写手机号。完成接待后仍需在收银台结账。
+          </p>
+        )}
         {action === 'shift' && (
           <>
             <Field label="排班员工" error={errors.staffId?.message}>
@@ -477,7 +563,10 @@ function Editor({
           </>
         )}
         {(action === 'move' || action === 'cancel') && (
-          <Field label="调整原因 · 提交后需人工联系顾客" error={errors.reason?.message}>
+          <Field
+            label={row?.walkIn ? '取消原因' : '调整原因 · 提交后需人工联系顾客'}
+            error={errors.reason?.message}
+          >
             <Input invalid={!!errors.reason} {...register('reason')} />
           </Field>
         )}
@@ -492,7 +581,7 @@ function Editor({
           variant={action === 'cancel' || action === 'remove' ? 'danger' : 'primary'}
           loading={isSubmitting}
         >
-          确认{labels[action]}
+          确认{actionLabel(action, row)}
         </Button>
       </form>
     </Drawer>

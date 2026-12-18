@@ -17,6 +17,8 @@ public class AgendaVO {
     private List<AgendaOptionVO> services;
     @Schema(description = "在店人员")
     private List<AgendaOptionVO> staff;
+    @Schema(description = "此刻能在班内完成所选服务的员工，按当日接待次数和上次接待时间排序")
+    private List<ReceptionVO> reception;
     @Schema(description = "各员工可约时段")
     private Map<Long,List<String>> slots;
 }

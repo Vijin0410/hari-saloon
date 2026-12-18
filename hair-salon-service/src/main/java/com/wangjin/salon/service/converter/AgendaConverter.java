@@ -10,4 +10,9 @@ public interface AgendaConverter {
     AgendaEntryVO shift(ShiftForm form);
     @Mapping(target="kind",constant="BOOK")
     AgendaEntryVO booking(BookingForm form);
+
+    @Mapping(target="kind", constant="BOOK")
+    @Mapping(target="walkIn", constant="true")
+    @Mapping(target="guest", constant="现场散客")
+    AgendaEntryVO walkIn(WalkInForm form);
 }

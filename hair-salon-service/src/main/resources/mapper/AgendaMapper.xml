@@ -5,7 +5,7 @@
     <sql id="entries">
         SELECT a.id,a.staff_id,coalesce(u.nickname,u.username) staff_name,a.work_day,
           to_char(a.start_at,'HH24:MI') start_at,to_char(a.end_at,'HH24:MI') end_at,
-          a.kind,a.state,a.service_id,s.name service_name,a.guest,a.phone,a.version
+          a.cancel_reason,a.walk_in,a.kind,a.state,a.service_id,s.name service_name,a.guest,a.phone,a.version
         FROM salon_agenda a LEFT JOIN sys_user u ON u.tenant_id=a.tenant_id AND u.id=a.staff_id
         LEFT JOIN salon_service s ON s.tenant_id=a.tenant_id AND s.id=a.service_id
         WHERE a.tenant_id=#{t} AND a.store_id=#{store}
@@ -41,13 +41,13 @@
         <if test="r.kind=='BOOK'">AND kind='BOOK'</if>
     </select>
     <insert id="insert">
-        INSERT INTO salon_agenda(id,tenant_id,store_id,staff_id,work_day,start_at,end_at,kind,service_id,guest,phone,create_by)
+        INSERT INTO salon_agenda(id,tenant_id,store_id,staff_id,work_day,start_at,end_at,kind,service_id,guest,phone,walk_in,create_by)
         VALUES(#{r.id},#{t},#{store},#{r.staffId},#{r.workDay},CAST(#{r.startAt} AS time),CAST(#{r.endAt} AS time),
-        #{r.kind},#{r.serviceId},#{r.guest},#{r.phone},#{user})
+        #{r.kind},#{r.serviceId},#{r.guest},#{r.phone},#{r.walkIn},#{user})
     </insert>
     <update id="change">
         UPDATE salon_agenda SET work_day=#{r.workDay},start_at=CAST(#{r.startAt} AS time),end_at=CAST(#{r.endAt} AS time),
-        state=#{r.state},version=version+1 WHERE tenant_id=#{t} AND id=#{r.id} AND version=#{r.version} AND state='ACTIVE'
+        cancel_reason=#{r.cancelReason},state=#{r.state},version=version+1 WHERE tenant_id=#{t} AND id=#{r.id} AND version=#{r.version} AND state='ACTIVE'
     </update>
     <insert id="notifyChange">
         INSERT INTO salon_agenda_notice(id,tenant_id,store_id,agenda_id,message,create_by) VALUES(#{id},#{t},#{store},#{r.id},#{r.message},#{user})

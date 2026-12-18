@@ -11,6 +11,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.nio.file.*;
 import java.sql.*;
 import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -67,6 +69,31 @@ public class AgendaIntegrationTest {
                     service.contacted(1L,service.day(q).getNotices().get(0).getId());
                     assertTrue(service.day(q).getNotices().isEmpty());
                     change.setVersion(1); service.change(1L,shiftId,change,"REMOVE");
+                    var walk = new WalkInForm();
+                    walk.setStoreId(1L);
+                    walk.setStaffId(5L);
+                    walk.setServiceId(3L);
+                    assertThrows(RuntimeException.class, () -> service.walkIn(walk));
+                    var zone = ZoneId.of("Asia/Shanghai");
+                    if (LocalTime.now(zone).isBefore(LocalTime.of(23, 13))) {
+                        shift.setWorkDay(LocalDate.now(zone));
+                        shift.setStartAt("00:00");
+                        shift.setEndAt("23:59");
+                        service.shift(shift);
+                        q.setWorkDay(shift.getWorkDay());
+                        assertEquals(1, service.day(q).getReception().size());
+                        service.walkIn(walk);
+                        assertThrows(RuntimeException.class, () -> service.walkIn(walk));
+                        var current = service.day(q);
+                        assertTrue(current.getReception().isEmpty());
+                        var visit = current.getEntries().stream().filter(r -> r.isWalkIn()).findFirst().orElseThrow();
+                        assertNull(visit.getPhone());
+                        assertThrows(RuntimeException.class, () -> service.change(1L, visit.getId(), change, "MOVE"));
+                        service.change(1L, visit.getId(), change, "CANCEL");
+                        assertTrue(service.day(q).getNotices().isEmpty());
+                        assertEquals(0, service.day(q).getReception().get(0).count());
+                        assertEquals("调整", db.queryForObject("SELECT cancel_reason FROM salon_agenda WHERE walk_in", String.class));
+                    }
                     q.setStoreId(2L); assertThrows(RuntimeException.class,()->service.day(q));
                 }
             } finally {

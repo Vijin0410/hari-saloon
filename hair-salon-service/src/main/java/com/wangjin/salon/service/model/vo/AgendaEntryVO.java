@@ -20,6 +20,8 @@ public class AgendaEntryVO {
     private String startAt;
     @Schema(description = "结束时间")
     private String endAt;
+    @Schema(description = "是否为现场散客接待")
+    private boolean walkIn;
     @Schema(description = "日程类型")
     private String kind;
     @Schema(description = "日程状态")
@@ -34,6 +36,8 @@ public class AgendaEntryVO {
     private String phone;
     @Schema(description = "日程版本")
     private Integer version;
+    @Schema(description = "日程取消原因")
+    private String cancelReason;
     @Schema(description = "调整通知")
     private String message;
 }

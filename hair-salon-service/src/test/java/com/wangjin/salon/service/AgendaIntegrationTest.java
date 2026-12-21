@@ -59,7 +59,23 @@ public class AgendaIntegrationTest {
                     var shiftId=board.getEntries().get(0).getId();
                     assertThrows(RuntimeException.class,()->service.change(1L,shiftId,change,"REMOVE"));
                     var id=service.day(q).getEntries().get(1).getId();
+                    UserContext.get().setPermissions(Set.of("biz:agenda:book"));
+                    db.update("UPDATE salon_service SET duration=90 WHERE id=3");
+                    q.setExcludeId(id);
+                    assertEquals(45, service.day(q).getDuration().intValue());
+                    assertTrue(service.day(q).getSlots().get(5L).contains("10:00"));
                     change.setWorkDay(day); change.setStartAt("10:00"); service.change(1L,id,change,"MOVE");
+                    q.setExcludeId(null);
+                    db.update("UPDATE salon_service SET duration=45 WHERE id=3");
+                    var moved = service.day(q);
+                    assertEquals("10:45", moved.getEntries().get(1).getEndAt());
+                    assertTrue(moved.getSlots().get(5L).contains("09:15"));
+                    assertFalse(moved.getSlots().get(5L).contains("09:30"));
+                    assertFalse(moved.getSlots().get(5L).contains("10:00"));
+                    assertThrows(RuntimeException.class, () -> {
+                        book.setStartAt("10:00");
+                        service.book(book);
+                    });
                     assertThrows(RuntimeException.class,()->service.change(1L,id,change,"CANCEL"));
                     change.setVersion(2); service.change(1L,id,change,"CANCEL");
                     assertEquals(2,db.queryForObject("SELECT count(*) FROM salon_agenda_notice",Integer.class).intValue());

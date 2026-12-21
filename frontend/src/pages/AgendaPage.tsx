@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { gaps, finish } from '@/features/agenda/model/availability';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { CalendarPlus, Clock3 } from 'lucide-react';
@@ -93,6 +94,16 @@ export function AgendaPage() {
     const timer = window.setInterval(() => refresh((n) => n + 1), 60000);
     return () => window.clearInterval(timer);
   }, [service, book, edit, date]);
+  const from =
+    date === today()
+      ? new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Shanghai',
+          hour: '2-digit',
+          minute: '2-digit',
+        }).format(new Date())
+      : date < today()
+        ? '24:00'
+        : '00:00';
   const rows = data?.entries.filter((r) => r.kind === 'BOOK') ?? [];
   return (
     <div className="space-y-4">
@@ -354,6 +365,12 @@ export function AgendaPage() {
                     <Badge>未排班</Badge>
                   )}
                 </div>
+                {data.entries.some((r) => r.staffId === u.id && r.kind === 'SHIFT') && (
+                  <div className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">
+                    空闲区间 · {gaps(data.entries, u.id, from).join('、') || '暂无'}
+                    {service && '（下方仅列可完成该项目的起点）'}
+                  </div>
+                )}
                 {service && (
                   <div className="mt-2 flex flex-wrap gap-2">
                     {data.slots[u.id]?.length ? (
@@ -422,11 +439,12 @@ function Editor({
   const { row, action } = edit;
   const staffId = row?.staffId ?? edit.staffId ?? String(data.staff[0]?.id ?? '');
   const [error, setError] = useState('');
-  const [slots, setSlots] = useState<string[]>([]);
+  const [options, setOptions] = useState<{ day: string; slots: string[]; duration: number }>();
   const {
     register,
     handleSubmit,
     control,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(agendaSchema(action)),
@@ -441,13 +459,21 @@ function Editor({
     },
   });
   const day = useWatch({ control, name: 'workDay' });
+  const slots = options?.day === day ? options.slots : [];
   useEffect(() => {
     if (action !== 'move' || !day || !row) return;
     let live = true;
     api
       .day(store, day, row.serviceId, row.id)
       .then((r) => {
-        if (live) setSlots(r.slots[staffId] ?? []);
+        if (live) {
+          setError('');
+          setOptions({
+            day,
+            duration: r.duration,
+            slots: (r.slots[staffId] ?? []).filter((x) => day !== date || x !== row.startAt),
+          });
+        }
       })
       .catch((e) => {
         if (live) setError(e.message);
@@ -455,7 +481,7 @@ function Editor({
     return () => {
       live = false;
     };
-  }, [store, row, action, day, staffId]);
+  }, [store, row, action, day, staffId, date]);
   return (
     <Drawer
       open
@@ -547,15 +573,23 @@ function Editor({
                 type="date"
                 min={today()}
                 invalid={!!errors.workDay}
-                {...register('workDay')}
+                {...register('workDay', {
+                  onChange: () => {
+                    setValue('startAt', '');
+                    setOptions(undefined);
+                  },
+                })}
               />
             </Field>
+            {options?.day === day && !slots.length && (
+              <p className="text-sm">暂无其他可约时段，请更换日期。</p>
+            )}
             <Field label="新的时段" error={errors.startAt?.message}>
               <Select invalid={!!errors.startAt} {...register('startAt')}>
                 <option value="">请选择</option>
                 {slots.map((x) => (
                   <option key={x} value={x}>
-                    {x}
+                    {x} – {finish(x, options?.duration ?? 0)}
                   </option>
                 ))}
               </Select>

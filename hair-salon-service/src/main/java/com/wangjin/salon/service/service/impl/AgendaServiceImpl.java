@@ -59,7 +59,8 @@ public class AgendaServiceImpl implements AgendaService {
         result.setSlots(slots);
         result.setReception(List.of());
         if (q.getServiceId()!=null) {
-            int length = duration(result.getServices(),q.getServiceId());
+            int length = bookingLength(t, store, q, result);
+            result.setDuration(length);
             var now = LocalDateTime.now(ZONE);
             if (q.getWorkDay().equals(now.toLocalDate()) && q.getExcludeId() == null
                     && SecurityUtils.getPermissions().contains("biz:agenda:book")) {
@@ -84,6 +85,15 @@ public class AgendaServiceImpl implements AgendaService {
             result.getEntries().forEach(r -> {r.setPhone(null); r.setGuest(null); r.setCancelReason(null);});
         }
         return result;
+    }
+
+    private int bookingLength(Long tenant, Long store, AgendaQuery query, AgendaVO result) {
+        if (query.getExcludeId() == null) return duration(result.getServices(), query.getServiceId());
+        var old = mapper.entry(tenant, store, query.getExcludeId());
+        if (!SecurityUtils.getPermissions().contains("biz:agenda:book") || old == null || old.isWalkIn()
+                || !"BOOK".equals(old.getKind()) || !"ACTIVE".equals(old.getState())
+                || !query.getServiceId().equals(old.getServiceId())) throw new BizException("请选择可调整的预约");
+        return minutes(old.getEndAt()) - minutes(old.getStartAt());
     }
 
     static List<ReceptionVO> recommend(AgendaVO day, LocalTime now, int duration) {
@@ -122,13 +132,13 @@ public class AgendaServiceImpl implements AgendaService {
         if (mapper.lockStaff(t,staff)==null) throw new BizException("员工不存在");
     }
 
-    private void validate(Long t, Long store, AgendaEntryVO row) {
+    private void validate(Long t, Long store, AgendaEntryVO row, Integer reservedMinutes) {
         if (mapper.staff(t,store).stream().noneMatch(x -> x.getId().equals(row.getStaffId())))
             throw new BizException("请选择本店在职员工");
         int start = minutes(row.getStartAt());
         if (row.getWorkDay().isBefore(LocalDate.now(ZONE))) throw new BizException("不能登记过去的日程");
         if ("BOOK".equals(row.getKind())) {
-            int end = start+duration(mapper.services(t),row.getServiceId());
+            int end = start + (reservedMinutes == null ? duration(mapper.services(t), row.getServiceId()) : reservedMinutes);
             if ((!row.isWalkIn() && row.getWorkDay().atTime(LocalTime.parse(row.getStartAt())).isBefore(LocalDateTime.now(ZONE)))
                     || mapper.day(t,store,row.getWorkDay()).stream().noneMatch(r -> "SHIFT".equals(r.getKind())
                     && r.getStaffId().equals(row.getStaffId()) && minutes(r.getStartAt())<=start && minutes(r.getEndAt())>=end
@@ -149,7 +159,7 @@ public class AgendaServiceImpl implements AgendaService {
             row.setStartAt(clock(now.toLocalTime().toSecondOfDay() / 60));
         }
         row.setId(IdUtil.getSnowflakeNextId());
-        validate(t,store,row);
+        validate(t,store,row,null);
         mapper.insert(t,store,row,SecurityUtils.getUserId());
     }
 
@@ -182,10 +192,11 @@ public class AgendaServiceImpl implements AgendaService {
         } else if ("MOVE".equals(action) && !row.isWalkIn()) {
             if (form.getWorkDay()==null || form.getStartAt()==null || original.equals(form.getWorkDay()+" "+form.getStartAt()))
                 throw new BizException("请选择新的预约时间");
+            int reservedMinutes = minutes(row.getEndAt()) - minutes(row.getStartAt());
             row.setWorkDay(form.getWorkDay());
             row.setStartAt(form.getStartAt());
-            validate(t,store,row);
-            row.setMessage(original+" 改至 "+row.getWorkDay()+" "+row.getStartAt());
+            validate(t,store,row,reservedMinutes);
+            row.setMessage(original+" 改至 "+row.getWorkDay()+" "+row.getStartAt()+"–"+row.getEndAt());
         } else if ("CANCEL".equals(action)) {
             row.setState("CANCELLED");
             row.setCancelReason(form.getReason());

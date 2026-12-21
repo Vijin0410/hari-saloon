@@ -22,6 +22,7 @@ interface Option {
   duration?: number;
 }
 export interface Agenda {
+  duration: number;
   reception: {
     staffId: string;
     name: string;

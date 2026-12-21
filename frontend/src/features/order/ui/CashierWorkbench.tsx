@@ -776,7 +776,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
         title={
           <div className="flex gap-2">
             <button
-              className={`rounded-md px-2 py-1 text-sm ${pickTab === 'service' ? 'bg-salon-accent/10 font-medium text-salon-accent' : 'text-zinc-500'}`}
+              className={`border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 rounded-md px-2 py-1 text-sm ${pickTab === 'service' ? 'bg-salon-accent/10 font-medium text-salon-accent' : 'text-zinc-500'}`}
               onClick={() => {
                 setPickTab('service');
                 setPickCategory('');
@@ -786,7 +786,7 @@ export function CashierWorkbench({ onOrderChanged }: { onOrderChanged: () => voi
               服务
             </button>
             <button
-              className={`rounded-md px-2 py-1 text-sm ${pickTab === 'goods' ? 'bg-salon-accent/10 font-medium text-salon-accent' : 'text-zinc-500'}`}
+              className={`border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 rounded-md px-2 py-1 text-sm ${pickTab === 'goods' ? 'bg-salon-accent/10 font-medium text-salon-accent' : 'text-zinc-500'}`}
               onClick={() => {
                 setPickTab('goods');
                 setPickCategory('');

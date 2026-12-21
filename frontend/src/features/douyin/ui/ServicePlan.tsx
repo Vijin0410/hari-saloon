@@ -110,7 +110,7 @@ export function ServicePlan({
               title={'服务 ' + (k + 1)}
               extra={
                 fields.length > 1 ? (
-                  <Button type="button" variant="ghost" onClick={() => remove(k)}>
+                  <Button type="button" variant="danger" onClick={() => remove(k)}>
                     移除
                   </Button>
                 ) : null

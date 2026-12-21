@@ -390,7 +390,7 @@ function MenuPermissionDialog({
             <div className="flex items-center gap-1">
               {hasChildren ? (
                 <button
-                  className="text-zinc-400 transition hover:text-salon-accent"
+                  className="rounded p-0.5 border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 text-zinc-400 transition hover:text-salon-accent"
                   onClick={() => toggleCollapse(id)}
                   type="button"
                 >

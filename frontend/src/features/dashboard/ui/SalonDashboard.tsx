@@ -271,7 +271,7 @@ export function SalonDashboard() {
             部分数据暂不可用，请核对权限或
             <button
               type="button"
-              className="ml-1 text-salon-accent underline underline-offset-2 dark:text-violet-300"
+              className="ml-1 rounded-md border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 px-2 py-1 text-salon-accent dark:text-violet-300"
               onClick={retry}
             >
               重新加载

@@ -685,7 +685,7 @@ export function DictManagement() {
                                 });
                               }}
                               size="sm"
-                              variant="ghost"
+                              variant="danger"
                             />
                           ) : null}
                         </div>

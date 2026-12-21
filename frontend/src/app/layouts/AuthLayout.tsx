@@ -71,7 +71,7 @@ export function AuthLayout({ variant }: AuthLayoutProps) {
             onClick={() => setAnimated((value) => !value)}
             aria-label={animated ? '暂停背景动效' : '播放背景动效'}
             aria-pressed={!animated}
-            className="flex items-center gap-2 rounded-md px-2 py-1.5 transition hover:bg-white/10"
+            className="border border-white/40 flex items-center gap-2 rounded-md px-2 py-1.5 transition hover:bg-white/10"
           >
             {animated ? <Pause className="size-3" /> : <Play className="size-3" />}
             <span>{animated ? '暂停动效' : '播放动效'}</span>

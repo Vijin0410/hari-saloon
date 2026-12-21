@@ -241,7 +241,7 @@ export function LoginForm({ variant }: LoginFormProps) {
             />
             <button
               aria-label={showPassword ? '隐藏密码' : '显示密码'}
-              className="absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800"
+              className="border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 absolute right-2 top-1/2 inline-flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-600 dark:hover:bg-zinc-800"
               onClick={() => setShowPassword((current) => !current)}
               type="button"
             >

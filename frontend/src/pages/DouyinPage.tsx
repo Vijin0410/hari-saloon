@@ -387,7 +387,7 @@ function StoreVouchers({ store, name }: { store: string; name: string }) {
                         )}
                         {!r.memberId && can('biz:douyin:cancel') && (
                           <Button
-                            variant="ghost"
+                            variant="danger"
                             size="sm"
                             disabled={busy}
                             onClick={() => setTarget(r)}

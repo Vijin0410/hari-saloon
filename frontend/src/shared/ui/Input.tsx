@@ -29,7 +29,7 @@ export function Input({ className, invalid, clearable, onChange, ...props }: Inp
   const clearIcon = showClear ? (
     <button
       aria-label="清除"
-      className="absolute inset-y-0 right-3 flex items-center text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
+      className="absolute top-1/2 -translate-y-1/2 right-2 flex size-6 items-center justify-center rounded-md border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200"
       onClick={handleClear}
       type="button"
     >

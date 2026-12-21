@@ -116,7 +116,7 @@ export function IconPicker({ value, onChange, placeholder }: IconPickerProps) {
               return (
                 <button
                   className={cn(
-                    'flex aspect-square items-center justify-center rounded text-zinc-600 transition hover:bg-salon-accent/10 hover:text-salon-accent dark:text-zinc-300',
+                    'border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 flex aspect-square items-center justify-center rounded text-zinc-600 transition hover:bg-salon-accent/10 hover:text-salon-accent dark:text-zinc-300',
                     name === value && 'bg-salon-accent/10 text-salon-accent',
                   )}
                   key={name}

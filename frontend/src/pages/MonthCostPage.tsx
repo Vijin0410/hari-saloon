@@ -99,7 +99,7 @@ export function MonthCostPage() {
         )}
         <Button
           size="sm"
-          variant="ghost"
+          variant="danger"
           onClick={() => setTarget({ id, action: 'void', label: row.evidence ?? '' })}
         >
           作废

@@ -243,13 +243,13 @@ export function AgendaPage() {
                   title: '操作',
                   render: (row) =>
                     book && row.state === 'ACTIVE' ? (
-                      <div className="flex">
+                      <div className="flex flex-wrap gap-1.5">
                         {(['move', 'done', 'cancel'] as const)
                           .filter((action) => !row.walkIn || action !== 'move')
                           .map((action) => (
                             <Button
                               key={action}
-                              variant="ghost"
+                              variant={action === 'cancel' ? 'danger' : 'ghost'}
                               size="sm"
                               onClick={() => setEdit({ action, row })}
                             >

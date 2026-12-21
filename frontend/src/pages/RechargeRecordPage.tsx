@@ -174,7 +174,7 @@ export function RechargeRecordPage() {
       title: '充值单号',
       render: (r) => (
         <button
-          className="font-medium text-salon-ink hover:text-salon-accent dark:text-zinc-100"
+          className="rounded-md px-2 py-1 border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 font-medium text-salon-ink hover:text-salon-accent dark:text-zinc-100"
           onClick={() => setDetailId(String(r.id))}
           type="button"
         >

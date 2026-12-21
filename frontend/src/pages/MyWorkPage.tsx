@@ -98,7 +98,7 @@ export function MyWorkPage() {
     {
       title: '项目 / 单号',
       render: (r) => (
-        <button className="block text-left hover:text-salon-accent" onClick={() => select(r)}>
+        <button className="rounded-md px-2 py-1 border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 block text-left hover:text-salon-accent" onClick={() => select(r)}>
           <span className="font-semibold">
             {r.itemName || categories[r.sourceType]} {r.quantity != null && '× ' + r.quantity}
           </span>
@@ -146,7 +146,7 @@ export function MyWorkPage() {
       title: '我的提成',
       align: 'right',
       render: (r) => (
-        <button onClick={() => select(r)} className="whitespace-nowrap text-right">
+        <button onClick={() => select(r)} className="rounded-md px-2 py-1 border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 whitespace-nowrap text-right">
           <span
             className={
               (r.commissionAmount ?? 0) < 0

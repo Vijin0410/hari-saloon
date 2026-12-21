@@ -22,7 +22,7 @@ export function CashierPage() {
           <button
             aria-pressed={tab === 'cashier'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition',
+              'border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition',
               tab === 'cashier'
                 ? 'bg-salon-accent/10 font-medium text-salon-accent'
                 : 'text-zinc-500 hover:text-salon-ink dark:hover:text-zinc-200',
@@ -36,7 +36,7 @@ export function CashierPage() {
           <button
             aria-pressed={tab === 'records'}
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition',
+              'border border-zinc-300 hover:border-zinc-400 dark:border-zinc-600 dark:hover:border-zinc-500 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition',
               tab === 'records'
                 ? 'bg-salon-accent/10 font-medium text-salon-accent'
                 : 'text-zinc-500 hover:text-salon-ink dark:hover:text-zinc-200',

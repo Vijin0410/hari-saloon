@@ -352,7 +352,7 @@ function UserFormDialog({
                   </Button>
                   {avatarObjectKey ? (
                     <button
-                      className="text-left text-xs text-zinc-500 hover:text-rose-600"
+                      className="rounded-md border border-rose-300 px-2 py-1 dark:border-rose-700 text-left text-xs text-zinc-500 hover:text-rose-600"
                       onClick={() => {
                         setValue('avatar', '', { shouldDirty: true });
                         setAvatarPreview('');

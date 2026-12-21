@@ -23,6 +23,8 @@ export interface WorkDay {
   unpricedCount: string;
 }
 export interface WorkReport {
+  visits: string;
+  averageTicket?: number;
   trend: WorkDay[];
   serviceCount: string;
   assistantCount: string;

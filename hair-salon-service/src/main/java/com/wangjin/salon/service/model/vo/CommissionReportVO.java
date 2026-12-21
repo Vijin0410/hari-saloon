@@ -16,4 +16,8 @@ public class CommissionReportVO {
     @Schema(description = "服务、商品、充值分类汇总") private List<CommissionGroupVO> sources;
     @Schema(description = "按业务日期汇总的趋势") private List<CommissionGroupVO> trend;
     @Schema(description = "按应计提成降序的员工排行，包含退款与更正") private List<CommissionGroupVO> staff;
+    @Schema(description = "消费客次，同一订单只计一次")
+    private Long visits;
+    @Schema(description = "每客次参与的消费金额，暂无客次时为空")
+    private BigDecimal averageTicket;
 }

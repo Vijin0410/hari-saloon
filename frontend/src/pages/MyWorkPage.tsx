@@ -274,6 +274,11 @@ export function MyWorkPage() {
               <div className="text-xs">充值提成 {money(data.rechargeCommission)}</div>
             </StatCard>
           </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+            <strong>参与消费 {data.visits} 客次</strong>
+            <strong>客单价 {data.averageTicket == null ? '暂无' : money(data.averageTicket)}</strong>
+            <span className="text-xs text-zinc-500">按本人参与项目的退款前小计计算，同一消费订单计一次。</span>
+          </div>
           {range.startDate !== range.endDate && data.trend?.length > 0 && (
             <WorkTrend
               trend={data.trend}

@@ -2,6 +2,8 @@
 
 ## 最近更新（2026-12-21）
 
+- GET `/api/v1/commissions/report` 和 `/api/v1/my-work/report` 增加 visits、averageTicket，分别按原计提分摊面额与本人参与项目计算。
+
 - 提成规则 TIERED 使用 tierThreshold、rate、tierRate。POST `/api/v1/commissions/{id}/resolve` 复用 `biz:commission:settle`，补录缺失归属或金额，需填写依据，已有关联反向行时拒绝。
 
 - GET `/api/v1/finance/issues/page` 复用财务日结查看权限和门店日期范围。核查支付、储值、充值批次和原始计提。涉及金额只定位核对项，禁止累加认定损失。

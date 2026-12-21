@@ -18,6 +18,9 @@
         </if>
     </sql>
     <sql id="amounts">
+        COUNT(DISTINCT r.source_id) FILTER (WHERE r.direction='ACCRUAL' AND r.source_type!='RECHARGE') visits,
+        ROUND(SUM(r.face_amount) FILTER (WHERE r.direction='ACCRUAL' AND r.source_type!='RECHARGE') /
+            NULLIF(COUNT(DISTINCT r.source_id) FILTER (WHERE r.direction='ACCRUAL' AND r.source_type!='RECHARGE'),0),2) average_ticket,
         COALESCE(SUM(r.face_amount),0) AS face_amount,
         COALESCE(SUM(r.commission_amount),0) AS commission_amount,
         COALESCE(SUM(r.commission_amount) FILTER (WHERE r.status='SETTLED'),0) AS settled_amount,
@@ -114,6 +117,8 @@
             <if test="q.sourceType != null">WHERE source_type=#{q.sourceType}</if>
         ), totals AS (
             SELECT (SELECT count(*) FROM filtered) total,
+                (SELECT count(DISTINCT source_id) FROM work WHERE source_type!='RECHARGE') visits,
+                (SELECT round(sum(amount)/nullif(count(DISTINCT source_id),0),2) FROM work WHERE source_type!='RECHARGE') average_ticket,
                 COALESCE(sum(quantity) FILTER (WHERE source_type='SERVICE'),0) service_count,
                 COALESCE(sum(quantity) FILTER (WHERE source_type='SERVICE' AND staff_role='ASSISTANT'),0) assistant_count,
                 COALESCE(sum(quantity) FILTER (WHERE source_type='GOODS'),0) goods_count,

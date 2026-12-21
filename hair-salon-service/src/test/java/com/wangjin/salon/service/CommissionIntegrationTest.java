@@ -111,6 +111,8 @@ public class CommissionIntegrationTest {
         login(1, "STORE_STAFF");
         var result = service.myWork(q);
         assertEquals(3, result.getTotal());
+        assertEquals(Long.valueOf(3), result.getVisits());
+        amount("83.33", result.getAverageTicket());
         assertEquals(3, result.getServiceCount());
         assertEquals(1, result.getRecords().size());
         assertNotNull(result.getRecords().get(0).getRowKey());
@@ -349,8 +351,12 @@ public class CommissionIntegrationTest {
         service.accrueOrder(100L);
         var result = report();
         amount("25", result.getCommissionAmount());
+        assertEquals(Long.valueOf(1), result.getVisits());
+        amount("200", result.getAverageTicket());
+        amount("162.50", result.getStaff().get(0).getAverageTicket());
         refund(300, 100, "150");
         amount("0", report().getCommissionAmount());
+        assertEquals(Long.valueOf(1), report().getVisits());
     }
 
     @Test public void reportAggregatesFullScopeWhilePagingAndPreservesUnknownAmounts() {
@@ -362,6 +368,8 @@ public class CommissionIntegrationTest {
         CommissionQuery q = new CommissionQuery(); q.setPeriod("2026-10"); q.setPageSize(1);
         var report = service.report(q);
         assertEquals(Long.valueOf(3), report.getTotal()); assertEquals(1, report.getRecords().size());
+        assertEquals(Long.valueOf(2), report.getVisits());
+        amount("70", report.getAverageTicket());
         amount("340", report.getFaceAmount()); amount("28", report.getCommissionAmount());
         assertEquals(Long.valueOf(1), report.getUnpricedCount()); assertEquals(3, report.getSources().size());
         amount("340", report.getStaff().get(0).getFaceAmount()); amount("28", report.getTrend().get(0).getCommissionAmount());

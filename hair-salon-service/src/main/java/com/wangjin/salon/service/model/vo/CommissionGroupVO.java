@@ -13,4 +13,8 @@ public class CommissionGroupVO {
     @Schema(description = "台账记录数") private Long recordCount;
     @Schema(description = "待处理记录数") private Long pendingCount;
     @Schema(description = "提成金额尚未确定的记录数") private Long unpricedCount;
+    @Schema(description = "消费客次，同一订单只计一次")
+    private Long visits;
+    @Schema(description = "每客次参与的消费金额，暂无客次时为空")
+    private BigDecimal averageTicket;
 }

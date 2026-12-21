@@ -63,6 +63,8 @@ export interface CommissionRecord {
 export interface CommissionReport {
   total: number;
   unpricedCount: number;
+  visits: number;
+  averageTicket?: number;
   sources: CommissionGroup[];
   trend: CommissionGroup[];
   staff: CommissionGroup[];
@@ -79,6 +81,8 @@ export interface CommissionGroup {
   faceAmount: number;
   commissionAmount: number;
   settledAmount: number;
+  visits: number;
+  averageTicket?: number;
   recordCount: number;
   pendingCount: number;
   unpricedCount: number;

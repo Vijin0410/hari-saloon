@@ -12,6 +12,7 @@ import type {
 function normalizeGroup(row: CommissionGroup): CommissionGroup {
   return {
     ...row,
+    visits: Number(row.visits),
     recordCount: Number(row.recordCount),
     pendingCount: Number(row.pendingCount),
     unpricedCount: Number(row.unpricedCount),
@@ -32,6 +33,7 @@ export const commissionApi = {
     // 框架将Long序列化为字符串；数量用于分页，ID仍保持字符串精度。
     return {
       ...data,
+      visits: Number(data.visits),
       total: Number(data.total),
       pendingCount: Number(data.pendingCount),
       unpricedCount: Number(data.unpricedCount),

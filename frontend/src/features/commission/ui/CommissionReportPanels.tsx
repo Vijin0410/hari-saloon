@@ -21,6 +21,7 @@ export function CommissionReportPanels({
   period: string;
   onStaff: (row: CommissionGroup) => void;
 }) {
+  if (!report.total) return null;
   const days = /^\d{4}-\d{2}$/.test(period)
     ? new Date(Number(period.slice(0, 4)), Number(period.slice(5)), 0).getDate()
     : 0;
@@ -39,7 +40,11 @@ export function CommissionReportPanels({
         />
         <StatCard
           label="已计金额的应计提成"
-          value={formatCurrency(report.commissionAmount)}
+          value={
+            report.total === report.unpricedCount
+              ? '待定价'
+              : formatCurrency(report.commissionAmount)
+          }
           hint={`另有 ${report.unpricedCount} 条金额待确定`}
           tone="accent"
         />
@@ -61,12 +66,27 @@ export function CommissionReportPanels({
             <StatCard
               key={key}
               label={label}
-              value={formatCurrency(row?.faceAmount ?? 0)}
-              hint={`提成 ${formatCurrency(row?.commissionAmount ?? 0)} · 待定 ${row?.unpricedCount ?? 0} 条`}
+              value={row ? formatCurrency(row.faceAmount) : '暂无'}
+              hint={
+                row
+                  ? `提成 ${row.recordCount === row.unpricedCount ? '待定价' : formatCurrency(row.commissionAmount)} · 待定 ${row.unpricedCount} 条`
+                  : '暂无记录'
+              }
             />
           );
         })}
       </div>
+      <Card title="消费客次与客单价">
+        <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+          <strong>{report.visits} 客次</strong>
+          <strong>
+            客单价 {report.averageTicket == null ? '暂无' : formatCurrency(report.averageTicket)}
+          </strong>
+          <span className="text-xs text-zinc-500">
+            按原始计提的消费订单去重，金额取分摊面额。充值、退款与人员更正不计入。
+          </span>
+        </div>
+      </Card>
       <Card
         title="每日应计提成趋势"
         extra={<span className="text-xs text-zinc-500">{period} · 含回冲，红色为负</span>}
@@ -117,10 +137,17 @@ export function CommissionReportPanels({
                 </span>
               ),
             },
+            { title: '消费客次', render: (r) => r.visits, align: 'right' },
+            {
+              title: '客单价',
+              render: (r) => (r.averageTicket == null ? '暂无' : formatCurrency(r.averageTicket)),
+              align: 'right',
+            },
             { title: '业绩面额净额', render: (r) => formatCurrency(r.faceAmount), align: 'right' },
             {
               title: '应计提成',
-              render: (r) => formatCurrency(r.commissionAmount),
+              render: (r) =>
+                r.unpricedCount === r.recordCount ? '待定价' : formatCurrency(r.commissionAmount),
               align: 'right',
             },
             {

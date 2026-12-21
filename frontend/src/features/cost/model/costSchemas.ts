@@ -51,12 +51,25 @@ export interface Cost {
   settlementIds?: string;
   currentSettlementIds?: string;
 }
-export interface Report {
+export interface MonthTotals {
   revenue: number;
   pending: number;
   salaries: number;
   expenses: number;
   estimatedProfit: number;
+}
+export interface StoreSummary extends MonthTotals {
+  storeId: string;
+  storeName: string;
+  closedProfit?: number | null;
+  staffCount: number;
+  paidCount: number;
+  expenseCount: number;
+}
+export interface Overview extends MonthTotals {
+  stores: StoreSummary[];
+}
+export interface Report extends MonthTotals {
   missing: number;
   rows: Cost[];
   adjustments: Adjustment[];

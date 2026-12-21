@@ -6,7 +6,8 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { costApi as api } from '@/shared/api/modules/costApi';
-import { storeApi } from '@/shared/api/modules/systemApi';
+import { financeApi } from '@/shared/api/modules/financeApi';
+import { MonthOverview } from '@/features/cost/ui/MonthOverview';
 import { useAuthStore } from '@/store/useAuthStore';
 import type { StoreOption } from '@/features/system/model/systemTypes';
 import {
@@ -37,6 +38,7 @@ export function MonthCostPage() {
   const [stores, setStores] = useState<StoreOption[]>([]);
   const [store, setStore] = useState('');
   const [period, setPeriod] = useState(month);
+  const [overview, setOverview] = useState(false);
   const [data, setData] = useState<Report>();
   const [error, setError] = useState('');
   const [version, refresh] = useState(0);
@@ -68,8 +70,8 @@ export function MonthCostPage() {
   const can = useAuthStore((s) => s.hasPermission('biz:cost:manage'));
   useEffect(() => {
     let live = true;
-    storeApi
-      .options()
+    financeApi
+      .storeOptions()
       .then((list) => {
         if (live) {
           setStores(list);
@@ -218,8 +220,22 @@ export function MonthCostPage() {
           <Button variant="secondary" disabled={!!fetching} onClick={reload}>
             刷新
           </Button>
+          <Button variant="soft" disabled={!period || !!fetching} onClick={() => setOverview(true)}>
+            跨店月报
+          </Button>
         </div>
       </Card>
+      {overview && (
+        <MonthOverview
+          period={period}
+          close={() => setOverview(false)}
+          selectStore={(id) => {
+            setOverview(false);
+            setStore(id);
+            reload();
+          }}
+        />
+      )}
       {error && (
         <p role="alert" className="text-rose-500">
           {error}

@@ -142,23 +142,79 @@ public class MonthCostServiceImpl implements MonthCostService {
         return report;
     }
 
+    private static FinanceQuery periodQuery(YearMonth month) {
+        if (month.isAfter(YearMonth.now(ZONE))) throw new BizException("不可核算未来月份");
+        var query = new FinanceQuery();
+        query.setStartDate(month.atDay(1));
+        query.setEndDate(month.equals(YearMonth.now(ZONE)) ? LocalDate.now(ZONE) : month.atEndOfMonth());
+        return query;
+    }
+
+    @Override
+    public MonthOverviewVO overview(String period) {
+        var income = finance.stores(periodQuery(YearMonth.parse(period)));
+        var stores = income.stream().map(FinanceGroupVO::getEntityId).toList();
+        List<MonthStoreVO> summaries = new ArrayList<>();
+        if (!stores.isEmpty()) {
+            Long tenant = SecurityUtils.getTenantId();
+            var costs = mapper.rows(tenant, stores, period).stream().collect(Collectors.groupingBy(MonthCostVO::getStoreId));
+            var adjustments = mapper.adjustments(tenant, stores, period).stream()
+                    .collect(Collectors.groupingBy(MonthAdjustmentVO::getStoreId));
+            var profits = mapper.closedProfits(tenant, stores, period).stream()
+                    .collect(Collectors.toMap(MonthStoreVO::getStoreId, MonthStoreVO::getClosedProfit));
+            for (var group : income) {
+                Long store = group.getEntityId();
+                var report = new MonthReportVO();
+                report.setRevenue(group.getConfirmedNetRevenue());
+                report.setAdjustments(adjustments.getOrDefault(store, List.of()));
+                calculateCosts(report, costs.getOrDefault(store, List.of()), profits.containsKey(store));
+                var row = new MonthStoreVO();
+                row.setStoreId(store);
+                row.setStoreName(group.getLabel());
+                row.setRevenue(report.getRevenue());
+                row.setPending(group.getPendingAmount());
+                row.setSalaries(report.getSalaries());
+                row.setExpenses(report.getExpenses());
+                row.setEstimatedProfit(report.getEstimatedProfit());
+                row.setClosedProfit(profits.get(store));
+                int staff = (int) report.getRows().stream().filter(r -> "SALARY".equals(r.getCategory())).count();
+                row.setStaffCount(staff);
+                row.setExpenseCount(report.getRows().size() - staff);
+                row.setPaidCount((int) report.getRows().stream().filter(r -> r.getPaidAt() != null).count());
+                summaries.add(row);
+            }
+        }
+        var overview = new MonthOverviewVO();
+        overview.setStores(summaries);
+        overview.setRevenue(summaries.stream().map(MonthStoreVO::getRevenue).reduce(BigDecimal.ZERO, BigDecimal::add));
+        overview.setPending(summaries.stream().map(MonthStoreVO::getPending).reduce(BigDecimal.ZERO, BigDecimal::add));
+        overview.setSalaries(summaries.stream().map(MonthStoreVO::getSalaries).reduce(BigDecimal.ZERO, BigDecimal::add));
+        overview.setExpenses(summaries.stream().map(MonthStoreVO::getExpenses).reduce(BigDecimal.ZERO, BigDecimal::add));
+        overview.setEstimatedProfit(overview.getRevenue().subtract(overview.getSalaries()).subtract(overview.getExpenses()));
+        return overview;
+    }
+
     private MonthReportVO calculate(Long tenant, MonthCostQuery q, boolean closed) {
         Long store = q.getStoreId();
         String period = q.getPeriod();
         var month = YearMonth.parse(period);
-        var query = new FinanceQuery();
+        var query = periodQuery(month);
         query.setStoreId(store);
-        query.setStartDate(month.atDay(1));
-        query.setEndDate(month.equals(YearMonth.now(ZONE)) ? LocalDate.now(ZONE) : month.atEndOfMonth());
         var summary = finance.summary(query);
         var result = new MonthReportVO();
         result.setFingerprint(summary.getFingerprint());
         result.setRevenue(summary.getConfirmedNetRevenue());
         result.setPending(summary.getPendingAmount());
-        result.setAdjustments(mapper.adjustments(tenant, store, period));
+        result.setAdjustments(mapper.adjustments(tenant, List.of(store), period));
         result.setIssues(mapper.issues(tenant, List.of(store), period, null));
+        calculateCosts(result, mapper.rows(tenant, List.of(store), period), closed);
+        result.setBlockers(blockers(month, result));
+        return result;
+    }
+
+    private static void calculateCosts(MonthReportVO result, List<MonthCostVO> source, boolean closed) {
         // 关账后新入职的员工不应成为旧月漏发。迟到的历史提成仍参与核查。
-        var rows = mapper.rows(tenant, store, period).stream()
+        var rows = source.stream()
                 .filter(r -> !closed || r.getId() != null || r.getPending() > 0 || r.getCurrentSettlementIds() != null)
                 .toList();
         result.setRows(rows);
@@ -183,8 +239,6 @@ public class MonthCostServiceImpl implements MonthCostService {
         result.setSalaries(salaries);
         result.setExpenses(expenses);
         result.setEstimatedProfit(result.getRevenue().subtract(salaries).subtract(expenses));
-        result.setBlockers(blockers(month, result));
-        return result;
     }
 
     private static BigDecimal basePay(MonthCostVO row, BigDecimal commission) {
@@ -232,7 +286,7 @@ public class MonthCostServiceImpl implements MonthCostService {
         if (closed && !"SALARY".equals(form.getCategory())) throw new BizException("已关账，请登记费用差额");
         form.setEvidence(form.getEvidence().trim());
         if ("SALARY".equals(form.getCategory())) {
-            if (form.getStaffId() == null || mapper.rows(tenant, form.getStoreId(), form.getPeriod()).stream()
+            if (form.getStaffId() == null || mapper.rows(tenant, List.of(form.getStoreId()), form.getPeriod()).stream()
                     .noneMatch(r -> form.getStaffId().equals(r.getStaffId())
                             && (!closed || (r.getId() == null && r.getCurrentSettlementIds() != null)))) throw new BizException("请选择本店工资归属员工");
             verifyProfile(tenant, form);
@@ -241,7 +295,7 @@ public class MonthCostServiceImpl implements MonthCostService {
                 form.getGuarantee().add(form.getBonus()).add(form.getEmployer()).add(form.getDeduction()).signum() != 0) {
             throw new BizException("费用须大于零且不可附带工资信息");
         }
-        if (mapper.adjustments(tenant, form.getStoreId(), form.getPeriod()).stream()
+        if (mapper.adjustments(tenant, List.of(form.getStoreId()), form.getPeriod()).stream()
                 .anyMatch(a -> form.getEvidence().equals(a.getEvidence()))) throw new BizException("凭据编号已使用");
         try {
             mapper.add(tenant, IdUtil.getSnowflakeNextId(), form, SecurityUtils.getUserId());
@@ -337,7 +391,7 @@ public class MonthCostServiceImpl implements MonthCostService {
     public void mark(MonthCostQuery q, Long id, boolean paid) {
         Long tenant = lock(q.getStoreId(), q.getPeriod());
         boolean closed = isClosedForEdit(tenant, q.getStoreId(), q.getPeriod());
-        var row = mapper.rows(tenant, q.getStoreId(), q.getPeriod()).stream()
+        var row = mapper.rows(tenant, List.of(q.getStoreId()), q.getPeriod()).stream()
                 .filter(r -> id.equals(r.getId())).findFirst().orElseThrow(() -> new BizException("未找到该月记录"));
         if (closed && (row.getStaffId() == null || row.getPaidAt() != null)) {
             throw new BizException("已关账，请登记差额凭据");

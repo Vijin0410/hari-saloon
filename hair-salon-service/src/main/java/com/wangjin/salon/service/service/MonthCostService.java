@@ -9,6 +9,7 @@ import com.wangjin.salon.service.model.form.SalaryProfileForm;
 import com.wangjin.salon.service.model.query.SalaryProfileQuery;
 import com.wangjin.salon.service.model.query.MonthCostQuery;
 import com.wangjin.salon.service.model.vo.MonthReportVO;
+import com.wangjin.salon.service.model.vo.MonthOverviewVO;
 import com.wangjin.salon.service.model.vo.CostShareVO;
 import com.wangjin.salon.service.model.vo.SalaryProfileVO;
 
@@ -16,6 +17,7 @@ public interface MonthCostService {
     List<SalaryProfileVO> profiles(SalaryProfileQuery query);
     void createProfile(SalaryProfileForm form);
     void voidProfile(SalaryProfileQuery query, Long id);
+    MonthOverviewVO overview(String period);
     MonthReportVO report(MonthCostQuery query);
     void add(MonthCostForm form);
     List<CostShareVO> preview(CostAllocationForm form);

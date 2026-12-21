@@ -1,6 +1,7 @@
 import { get, post } from '@/shared/api/client';
 import type {
   Report,
+  Overview,
   MySalary,
   AdjustmentValues,
   SalaryProfile,
@@ -20,6 +21,7 @@ export const costApi = {
     post<void>(base + 'profiles/add', { storeId, staffId, ...values }),
   voidProfile: (storeId: string, staffId: string, id: string) =>
     post<void>(base + 'profiles/' + id + '/void', undefined, { params: { storeId, staffId } }),
+  overview: (period: string) => get<Overview>(base + 'overview', { params: { period } }),
   report: (storeId: string, period: string) =>
     get<Report>(base + 'report', { params: { storeId, period } }),
   add: (storeId: string, period: string, data: object) =>

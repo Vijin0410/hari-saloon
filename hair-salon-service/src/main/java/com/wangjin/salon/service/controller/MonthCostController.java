@@ -8,7 +8,9 @@ import com.wangjin.salon.service.model.form.MonthAdjustmentForm;
 import com.wangjin.salon.service.model.form.SalaryProfileForm;
 import com.wangjin.salon.service.model.query.SalaryProfileQuery;
 import com.wangjin.salon.service.model.query.MonthCostQuery;
+import com.wangjin.salon.service.model.query.SalaryPeriodQuery;
 import com.wangjin.salon.service.model.vo.MonthReportVO;
+import com.wangjin.salon.service.model.vo.MonthOverviewVO;
 import com.wangjin.salon.service.model.vo.CostShareVO;
 import com.wangjin.salon.service.model.vo.SalaryProfileVO;
 import com.wangjin.salon.service.service.MonthCostService;
@@ -48,6 +50,13 @@ public class MonthCostController {
     public Result<Void> voidProfile(@PathVariable Long id, @Valid SalaryProfileQuery query) {
         service.voidProfile(query, id);
         return Result.success();
+    }
+
+    @GetMapping("/overview")
+    @Operation(summary = "按归属月汇总所有授权门店的员工成本和管理利润")
+    @PreAuthorize("hasAuthority('biz:cost:list')")
+    public Result<MonthOverviewVO> overview(@Valid SalaryPeriodQuery query) {
+        return Result.success(service.overview(query.getPeriod()));
     }
 
     @GetMapping("/report")

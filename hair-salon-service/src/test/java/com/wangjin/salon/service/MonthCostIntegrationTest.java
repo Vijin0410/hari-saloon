@@ -129,6 +129,10 @@ public class MonthCostIntegrationTest {
                     service.review(query, service.report(query).getHistory().get(0).getId(), true, "重述通过");
                     assertEquals(0, service.snapshot(query, version).getEstimatedProfit().compareTo(new BigDecimal("-5550")));
                     assertEquals(3, service.report(query).getHistory().size());
+                    var closed = service.overview(query.getPeriod());
+                    assertEquals(1, closed.getStores().size());
+                    assertEquals(0, closed.getStores().get(0).getClosedProfit().compareTo(new BigDecimal("-5600")));
+                    assertEquals(0, closed.getEstimatedProfit().compareTo(new BigDecimal("-5600")));
                     db.update("""
                             INSERT INTO salon_commission_record(id,tenant_id,store_id,staff_id,source_type,source_id,
                                 source_no,staff_role,share,commission_amount,business_date,period,status,direction,settlement_id)
@@ -199,6 +203,9 @@ public class MonthCostIntegrationTest {
                     query.setStoreId(2L);
                     var other = service.report(query).getRows().get(0);
                     assertEquals(part.getAllocationId(), other.getAllocationId());
+                    var summary = service.overview(query.getPeriod());
+                    assertEquals(2, summary.getStores().size());
+                    assertEquals(0, summary.getSalaries().compareTo(form.getAmount()));
                     assertEquals(0, other.getAmount().add(part.getAmount()).compareTo(form.getAmount()));
                     db.update("UPDATE salon_month_cost SET paid_at=now(),paid_commission=0 WHERE id=?",part.getId());
                     assertThrows(RuntimeException.class, () -> service.voidAllocation(query, other.getId()));
@@ -211,7 +218,9 @@ public class MonthCostIntegrationTest {
                     form.setAmount(new BigDecimal("100.01"));
                     service.allocate(split);
                     assertEquals(0, service.report(query).getExpenses().compareTo(new BigDecimal("66.67")));
+                    assertEquals(0, service.overview(query.getPeriod()).getExpenses().compareTo(new BigDecimal("100.01")));
                     SimulationSupport.login(1, 6, "STORE_STAFF");
+                    assertEquals(0, service.overview(query.getPeriod()).getExpenses().compareTo(new BigDecimal("33.34")));
                     query.setPeriod(YearMonth.now().minusMonths(1).toString());
                     assertThrows(RuntimeException.class, () -> service.snapshot(query, version));
                     assertThrows(RuntimeException.class,()->service.report(query));

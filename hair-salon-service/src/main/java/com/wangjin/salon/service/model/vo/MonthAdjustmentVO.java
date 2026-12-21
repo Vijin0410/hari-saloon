@@ -2,6 +2,7 @@ package com.wangjin.salon.service.model.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
@@ -28,4 +29,7 @@ public class MonthAdjustmentVO {
     private Long createBy;
     @Schema(description = "申请时间")
     private LocalDateTime createTime;
+    @JsonIgnore
+    @Schema(description = "内部汇总归属门店ID", hidden = true)
+    private Long storeId;
 }

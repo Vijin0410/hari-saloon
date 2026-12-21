@@ -3,6 +3,7 @@ package com.wangjin.salon.service.model.vo;
 import io.swagger.v3.oas.annotations.media.Schema;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -67,4 +68,7 @@ public class MonthCostVO {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(description = "门店分摊权重")
     private Integer allocationWeight;
+    @JsonIgnore
+    @Schema(description = "内部汇总归属门店ID", hidden = true)
+    private Long storeId;
 }

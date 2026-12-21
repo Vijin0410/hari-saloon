@@ -24,7 +24,8 @@ public interface MonthCostMapper {
     void createProfile(Long t, Long id, SalaryProfileForm form, Long user);
     int voidProfile(Long t, Long store, Long staff, Long id, Long user);
 
-    List<MonthCostVO> rows(@Param("t") Long tenant,@Param("store") Long store,@Param("period") String period);
+    List<MonthCostVO> rows(Long t, List<Long> stores, String period);
+    List<MonthStoreVO> closedProfits(Long t, List<Long> stores, String period);
     void add(@Param("t") Long tenant,@Param("id") Long id,@Param("r") MonthCostForm form,@Param("user") Long user);
     int mark(@Param("t") Long tenant,@Param("store") Long store,@Param("r") MonthCostVO row,@Param("user") Long user,@Param("paid") boolean paid);
 
@@ -40,7 +41,7 @@ public interface MonthCostMapper {
     void submit(Long t, Long store, String period, Long id, int revision, String snapshot, String reason, Long user);
     int review(Long t, Long store, String period, Long id, String status, String reply, Long user);
 
-    List<MonthAdjustmentVO> adjustments(Long t, Long store, String period);
+    List<MonthAdjustmentVO> adjustments(Long t, List<Long> stores, String period);
     void adjust(Long t, Long store, String period, MonthAdjustmentVO row);
     List<MySalaryVO> salaries(Long t, List<Long> stores, String period, Long user);
     List<SalaryIssueVO> issues(Long t, List<Long> stores, String period, Long user);

@@ -2,6 +2,8 @@
 
 ## 最近更新（2026-12-21）
 
+- GET /api/v1/month-cost/overview?period=YYYY-MM 按 biz:cost:list 汇总当前可见门店。FinanceService.stores 批量计算收入。工资页与汇总共用 GET /api/v1/finance/stores/options，包含停用但未删除的授权门店。
+
 - POST /api/v1/month-cost/allocations/preview、/add、/{id}/void 复用 biz:cost:manage。分摊请求含 cost 和 stores，每店配置 storeId、weight。按任一店的凭据 ID 整组作废。
 
 - GET /api/v1/month-cost/profiles 按 storeId、staffId 返回薪酬档，POST /profiles/add 和 /profiles/{id}/void 复用工资管理权限。工资登记支持 profileId 和 workHours，月报导出及本人查薪包含核实工时。

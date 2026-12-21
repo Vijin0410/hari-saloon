@@ -14,6 +14,7 @@ import com.wangjin.salon.service.model.vo.DailySettlementVO;
 import com.wangjin.salon.service.model.vo.FinanceLedgerVO;
 import com.wangjin.salon.service.model.vo.FinanceIssueVO;
 import com.wangjin.salon.service.model.vo.FinanceSummaryVO;
+import com.wangjin.salon.service.model.vo.FinanceGroupVO;
 import com.wangjin.salon.service.model.vo.FinanceReportVO;
 import com.wangjin.salon.service.model.vo.FinanceStoreOptionVO;
 import com.wangjin.salon.service.service.FinanceService;
@@ -53,6 +54,12 @@ public class FinanceServiceImpl implements FinanceService {
         Long effectiveTenantId = SecurityUtils.getTenantId();
         boolean all = SecurityUtils.isRoot() || SecurityUtils.getRoles().contains("TENANT_ADMIN");
         return financeMapper.visibleStoreOptions(effectiveTenantId, SecurityUtils.getUserId(), all);
+    }
+
+    @Override
+    public List<FinanceGroupVO> stores(FinanceQuery query) {
+        prepareQuery(query);
+        return financeMapper.stores(query);
     }
 
     @Override

@@ -10,6 +10,7 @@ import com.wangjin.salon.service.model.vo.FinanceReportVO;
 import com.wangjin.salon.service.model.vo.FinanceStoreOptionVO;
 
 import com.wangjin.salon.service.model.vo.FinanceSummaryVO;
+import com.wangjin.salon.service.model.vo.FinanceGroupVO;
 
 import java.util.List;
 
@@ -19,6 +20,8 @@ import java.util.List;
 public interface FinanceService {
 
     List<FinanceStoreOptionVO> storeOptions(Long tenantId);
+
+    List<FinanceGroupVO> stores(FinanceQuery query);
 
     FinanceSummaryVO summary(FinanceQuery query);
 

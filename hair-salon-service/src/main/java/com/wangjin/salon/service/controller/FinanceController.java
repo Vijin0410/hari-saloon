@@ -38,7 +38,7 @@ public class FinanceController {
 
     @Operation(summary = "财务可见门店选项")
     @GetMapping("/stores/options")
-    @PreAuthorize("hasAnyAuthority('biz:report:list', 'biz:finance:list', 'biz:finance:settle') or @salonAccess.isRoot()")
+    @PreAuthorize("hasAnyAuthority('biz:report:list', 'biz:finance:list', 'biz:finance:settle', 'biz:cost:list') or @salonAccess.isRoot()")
     public Result<List<FinanceStoreOptionVO>> storeOptions(@RequestParam(required = false) Long tenantId) {
         return Result.success(financeService.storeOptions(tenantId));
     }

@@ -59,11 +59,18 @@ public class MonthCostIntegrationTest {
                     service.add(form);
                     assertEquals(0,service.report(query).getEstimatedProfit().compareTo(new BigDecimal("-5500")));
                     Long salary = row.getId();
+                    assertEquals(1, service.salaries(query.getPeriod()).size());
                     service.submit(query, "已核实本期费用");
                     Long first = service.report(query).getHistory().get(0).getId();
                     assertThrows(RuntimeException.class, () -> service.submit(query, "重复送审"));
                     assertThrows(RuntimeException.class, () -> service.mark(query, service.report(query).getRows().get(0).getId(), false));
+                    service.raiseIssue(query, salary, "补贴请复核");
+                    assertThrows(RuntimeException.class, () -> service.raiseIssue(query, salary, "重复申请"));
+                    assertThrows(RuntimeException.class, () -> service.review(query, first, true, "送审后出现异议"));
                     service.review(query, first, false, "退回核对");
+                    var issue = service.report(query).getIssues().get(0);
+                    service.resolve(query, issue.getId(), "补发50元");
+                    assertEquals("补发50元", service.salaries(query.getPeriod()).get(0).getIssues().get(0).getReply());
                     var change = new MonthAdjustmentForm();
                     change.setKind("SALARY");
                     change.setCostId(salary);
@@ -72,6 +79,7 @@ public class MonthCostIntegrationTest {
                     change.setReason("补贴");
                     service.adjust(query, change);
                     assertThrows(RuntimeException.class, () -> service.adjust(query, change));
+                    assertEquals(0, service.salaries(query.getPeriod()).get(0).getNet().compareTo(new BigDecimal("3150")));
                     service.submit(query, "补发后复核");
                     Long version = service.report(query).getHistory().get(0).getId();
                     service.review(query, version, true, "通过");
@@ -111,6 +119,7 @@ public class MonthCostIntegrationTest {
                     service.adjust(query, change);
                     change.setEvidence("C3");
                     assertThrows(RuntimeException.class, () -> service.adjust(query, change));
+                    assertEquals(0, service.salaries(query.getPeriod()).get(0).getNet().compareTo(new BigDecimal("3350")));
                     db.update("INSERT INTO sys_user(id,tenant_id,username,password) VALUES(6,1,'joining','test')");
                     db.update("INSERT INTO salon_store_user(id,tenant_id,store_id,user_id) VALUES(2,1,1,6)");
                     form.setCategory("SALARY");
@@ -128,6 +137,10 @@ public class MonthCostIntegrationTest {
                     service.mark(query, late.getId(), true);
                     assertTrue(service.report(query).getBlockers().isEmpty());
                     assertEquals(0, service.snapshot(query, version).getEstimatedProfit().compareTo(new BigDecimal("-5550")));
+                    SimulationSupport.login(1, 9, "TENANT_ADMIN");
+                    assertTrue(service.salaries(query.getPeriod()).isEmpty());
+                    assertThrows(RuntimeException.class, () -> service.raiseIssue(query, salary, "他人工资"));
+                    SimulationSupport.login(1, 5, "STORE_STAFF");
                     query.setStoreId(2L);
                     assertThrows(RuntimeException.class, () -> service.snapshot(query, version));
                     assertThrows(RuntimeException.class,()->service.report(query));

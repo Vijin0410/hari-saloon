@@ -61,4 +61,37 @@
         VALUES(#{row.id},#{t},#{store},#{period},#{row.costId},#{row.kind},#{row.evidence},#{row.amount},
             #{row.commission},#{row.settlementIds},#{row.reason},#{row.createBy})
     </insert>
+    <select id="salaries" resultType="com.wangjin.salon.service.model.vo.MySalaryVO">
+        SELECT c.id,c.store_id,s.name store_name,c.amount,c.guarantee,c.bonus,c.deduction,c.paid_commission,c.paid_at,
+               coalesce(a.total,0) adjustment,
+               greatest(c.amount+c.paid_commission,c.guarantee)+c.bonus-c.deduction+coalesce(a.total,0) net
+        FROM salon_month_cost c JOIN salon_store s ON s.tenant_id=c.tenant_id AND s.id=c.store_id
+        LEFT JOIN (
+            SELECT cost_id,sum(amount) total FROM salon_month_adjustment WHERE tenant_id=#{t} AND period=#{period}
+            AND store_id IN <foreach collection="stores" item="store" open="(" close=")" separator=",">#{store}</foreach>
+            GROUP BY cost_id
+        ) a ON a.cost_id=c.id
+        WHERE c.tenant_id=#{t} AND c.staff_id=#{user} AND c.period=#{period} AND c.void_at IS NULL
+            AND c.paid_at IS NOT NULL AND c.category='SALARY'
+            AND c.store_id IN <foreach collection="stores" item="store" open="(" close=")" separator=",">#{store}</foreach>
+        ORDER BY c.store_id
+    </select>
+    <select id="issues" resultType="com.wangjin.salon.service.model.vo.SalaryIssueVO">
+        SELECT id,cost_id,reason,create_by,create_time,reply,review_by,review_time
+        FROM salon_salary_issue WHERE tenant_id=#{t} AND period=#{period}
+        AND store_id IN <foreach collection="stores" item="store" open="(" close=")" separator=",">#{store}</foreach>
+        <if test="user != null">AND create_by=#{user}</if>
+        ORDER BY create_time DESC,id DESC
+    </select>
+    <insert id="raiseIssue">
+        INSERT INTO salon_salary_issue(id,tenant_id,store_id,period,cost_id,reason,create_by)
+        SELECT #{id},tenant_id,store_id,period,id,#{reason},#{user} FROM salon_month_cost
+        WHERE <include refid="scope"/> AND id=#{costId} AND staff_id=#{user}
+            AND category='SALARY' AND paid_at IS NOT NULL AND void_at IS NULL
+        ON CONFLICT DO NOTHING
+    </insert>
+    <update id="resolve">
+        UPDATE salon_salary_issue SET reply=#{reply},review_by=#{user},review_time=now()
+        WHERE <include refid="scope"/> AND id=#{id} AND review_time IS NULL
+    </update>
 </mapper>

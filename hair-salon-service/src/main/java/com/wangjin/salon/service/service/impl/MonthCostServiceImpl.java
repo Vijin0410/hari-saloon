@@ -86,6 +86,7 @@ public class MonthCostServiceImpl implements MonthCostService {
         result.setRevenue(summary.getConfirmedNetRevenue());
         result.setPending(summary.getPendingAmount());
         result.setAdjustments(mapper.adjustments(tenant, store, period));
+        result.setIssues(mapper.issues(tenant, List.of(store), period, null));
         // 关账后新入职的员工不应成为旧月漏发。迟到的历史提成仍参与核查。
         var rows = mapper.rows(tenant, store, period).stream()
                 .filter(r -> !closed || r.getId() != null || r.getPending() > 0 || r.getCurrentSettlementIds() != null)
@@ -145,6 +146,7 @@ public class MonthCostServiceImpl implements MonthCostService {
         if (pending > 0) reasons.add(pending + " 条提成未月结");
         if (staff.stream().anyMatch(r -> r.getId() != null && r.getPaidAt() == null)) reasons.add("工资尚未登记发放");
         if (staff.stream().anyMatch(MonthCostServiceImpl::needsVerification)) reasons.add("发放后提成有变动，请核定差额");
+        if (report.getIssues().stream().anyMatch(i -> i.getReviewTime() == null)) reasons.add("工资异议待复核");
         return reasons;
     }
 
@@ -292,5 +294,34 @@ public class MonthCostServiceImpl implements MonthCostService {
         }
         if (mapper.review(tenant, q.getStoreId(), q.getPeriod(), id, approve ? "APPROVED" : "RETURNED",
                 reply.trim(), SecurityUtils.getUserId()) != 1) throw new BizException("关账状态已变更");
+    }
+
+    @Override
+    public List<MySalaryVO> salaries(String period) {
+        var stores = finance.storeOptions(null).stream().map(FinanceStoreOptionVO::getValue).toList();
+        if (stores.isEmpty()) return List.of();
+        Long tenant = SecurityUtils.getTenantId();
+        Long user = SecurityUtils.getUserId();
+        var rows = mapper.salaries(tenant, stores, period, user);
+        var issues = mapper.issues(tenant, stores, period, user).stream().collect(Collectors.groupingBy(SalaryIssueVO::getCostId));
+        rows.forEach(row -> row.setIssues(issues.getOrDefault(row.getId(), List.of())));
+        return rows;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void raiseIssue(MonthCostQuery q, Long costId, String reason) {
+        Long tenant = lock(q.getStoreId(), q.getPeriod());
+        if (mapper.raiseIssue(tenant, q.getStoreId(), q.getPeriod(), IdUtil.getSnowflakeNextId(), costId,
+                reason.trim(), SecurityUtils.getUserId()) != 1) throw new BizException("工资单不存在或已有待处理异议");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void resolve(MonthCostQuery q, Long id, String reply) {
+        Long tenant = lock(q.getStoreId(), q.getPeriod());
+        if (mapper.resolve(tenant, q.getStoreId(), q.getPeriod(), id, reply.trim(), SecurityUtils.getUserId()) != 1) {
+            throw new BizException("工资异议不存在或已答复");
+        }
     }
 }

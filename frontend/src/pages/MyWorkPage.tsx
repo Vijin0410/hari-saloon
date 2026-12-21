@@ -1,3 +1,4 @@
+import { MySalary } from '@/features/cost/ui/MySalary';
 import { TradeNo } from '@/shared/ui/TradeNo';
 /**
  * 发型师、助理和销售核对本人今日工作。先看提成与工作量，再按业务分类逐笔核对。
@@ -57,6 +58,7 @@ function when(row: WorkRecord) {
 export function MyWorkPage() {
   const user = useAuthStore((s) => s.user);
   const [range, setRange] = useState(() => workRange('今天'));
+  const [salary, setSalary] = useState(false);
   const [custom, setCustom] = useState(false);
   const [sourceType, setSource] = useState<Source>();
   const [pageNum, setPage] = useState(1);
@@ -173,7 +175,11 @@ export function MyWorkPage() {
             {range.startDate !== range.endDate && ' 至 ' + range.endDate}
           </p>
         </div>
+        {salary && <MySalary close={() => setSalary(false)} />}
         <div className="flex flex-wrap items-center gap-1">
+          <Button variant="secondary" size="sm" onClick={() => setSalary(true)}>
+            我的工资
+          </Button>
           {['今天', '昨天', '近7天', '本月'].map((label) => {
             const next = workRange(label);
             return (

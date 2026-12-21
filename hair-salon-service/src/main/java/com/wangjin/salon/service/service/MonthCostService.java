@@ -2,6 +2,8 @@ package com.wangjin.salon.service.service;
 
 import com.wangjin.salon.service.model.form.MonthCostForm;
 import com.wangjin.salon.service.model.form.MonthAdjustmentForm;
+import com.wangjin.salon.service.model.vo.MySalaryVO;
+import java.util.List;
 import com.wangjin.salon.service.model.query.MonthCostQuery;
 import com.wangjin.salon.service.model.vo.MonthReportVO;
 
@@ -13,4 +15,7 @@ public interface MonthCostService {
     void review(MonthCostQuery query, Long id, boolean approve, String reply);
     MonthReportVO snapshot(MonthCostQuery query, Long id);
     void adjust(MonthCostQuery query, MonthAdjustmentForm form);
+    List<MySalaryVO> salaries(String period);
+    void raiseIssue(MonthCostQuery query, Long costId, String reason);
+    void resolve(MonthCostQuery query, Long id, String reply);
 }

@@ -1,5 +1,5 @@
 import { get, post } from '@/shared/api/client';
-import type { Report, AdjustmentValues } from '@/features/cost/model/costSchemas';
+import type { Report, MySalary, AdjustmentValues } from '@/features/cost/model/costSchemas';
 const base = '/v1/month-cost/';
 export const costApi = {
   report: (storeId: string, period: string) =>
@@ -21,4 +21,13 @@ export const costApi = {
   ) => post<void>(base + 'close/' + id + '/' + action, { reason }, { params: { storeId, period } }),
   adjust: (storeId: string, period: string, values: AdjustmentValues, costId?: string) =>
     post<void>(base + 'adjustments/add', { ...values, costId }, { params: { storeId, period } }),
+  resolve: (storeId: string, period: string, id: string, reason: string) =>
+    post<void>(base + 'issues/' + id + '/resolve', { reason }, { params: { storeId, period } }),
+  salaries: (period: string) => get<MySalary[]>('/v1/my-work/salaries', { params: { period } }),
+  issue: (storeId: string, period: string, id: string, reason: string) =>
+    post<void>(
+      '/v1/my-work/salaries/' + id + '/issues/add',
+      { reason },
+      { params: { storeId, period } },
+    ),
 };

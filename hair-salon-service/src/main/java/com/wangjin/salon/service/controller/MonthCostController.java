@@ -88,6 +88,15 @@ public class MonthCostController {
         return Result.judge(true);
     }
 
+    @PostMapping("/issues/{id}/resolve")
+    @Operation(summary = "复核并答复工资异议")
+    @PreAuthorize("hasAuthority('biz:cost:manage')")
+    public Result<Void> resolve(@PathVariable Long id, @Valid MonthCostQuery query,
+                             @Valid @RequestBody MonthActionForm form) {
+        service.resolve(query, id, form.getReason());
+        return Result.judge(true);
+    }
+
     @GetMapping("/close/{id}/detail")
     @Operation(summary = "查看送审时的月报快照")
     @PreAuthorize("hasAuthority('biz:cost:list')")

@@ -2309,3 +2309,32 @@ COMMENT ON COLUMN salon_month_adjustment.evidence IS '调整凭据编号';
 COMMENT ON COLUMN salon_month_adjustment.reason IS '申请说明';
 COMMENT ON COLUMN salon_month_adjustment.create_by IS '申请人ID';
 COMMENT ON COLUMN salon_month_adjustment.create_time IS '申请时间';
+
+CREATE TABLE IF NOT EXISTS salon_salary_issue (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    period varchar(7) NOT NULL,
+    cost_id bigint NOT NULL,
+    reason varchar(255) NOT NULL,
+    create_by bigint NOT NULL,
+    create_time timestamp NOT NULL DEFAULT now(),
+    reply varchar(255),
+    review_by bigint,
+    review_time timestamp
+);
+COMMENT ON TABLE salon_salary_issue IS '员工工资异议及复核意见';
+COMMENT ON COLUMN salon_salary_issue.id IS '记录ID';
+COMMENT ON COLUMN salon_salary_issue.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_salary_issue.store_id IS '门店ID';
+COMMENT ON COLUMN salon_salary_issue.period IS '归属月份';
+COMMENT ON COLUMN salon_salary_issue.cost_id IS '原工资单ID';
+COMMENT ON COLUMN salon_salary_issue.reason IS '申请说明';
+COMMENT ON COLUMN salon_salary_issue.create_by IS '申请人ID';
+COMMENT ON COLUMN salon_salary_issue.create_time IS '申请时间';
+COMMENT ON COLUMN salon_salary_issue.reply IS '复核意见';
+COMMENT ON COLUMN salon_salary_issue.review_by IS '复核人ID';
+COMMENT ON COLUMN salon_salary_issue.review_time IS '复核时间';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_salary_issue_open ON salon_salary_issue(tenant_id,cost_id) WHERE review_time IS NULL;
+CREATE INDEX IF NOT EXISTS idx_salary_issue_month ON salon_salary_issue(tenant_id,store_id,period);

@@ -54,6 +54,7 @@ export interface Report {
   missing: number;
   rows: Cost[];
   adjustments: Adjustment[];
+  issues: SalaryIssue[];
   history: CloseVersion[];
   blockers: string[];
   changed: boolean;
@@ -70,6 +71,28 @@ export interface CloseVersion {
   reply?: string;
   reviewBy?: string;
   reviewTime?: string;
+}
+export interface SalaryIssue {
+  id: string;
+  costId: string;
+  reason: string;
+  createTime: string;
+  reply?: string;
+  reviewTime?: string;
+}
+export interface MySalary {
+  id: string;
+  storeId: string;
+  storeName: string;
+  amount: number;
+  guarantee: number;
+  paidCommission: number;
+  bonus: number;
+  adjustment: number;
+  deduction: number;
+  net: number;
+  paidAt: string;
+  issues: SalaryIssue[];
 }
 export const adjustments = { SALARY: '工资补扣', COMMISSION: '提成差额', EXPENSE: '费用更正' };
 export type AdjustmentKind = keyof typeof adjustments;

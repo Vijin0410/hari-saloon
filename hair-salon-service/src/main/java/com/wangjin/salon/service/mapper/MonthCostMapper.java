@@ -25,4 +25,8 @@ public interface MonthCostMapper {
 
     List<MonthAdjustmentVO> adjustments(Long t, Long store, String period);
     void adjust(Long t, Long store, String period, MonthAdjustmentVO row);
+    List<MySalaryVO> salaries(Long t, List<Long> stores, String period, Long user);
+    List<SalaryIssueVO> issues(Long t, List<Long> stores, String period, Long user);
+    int raiseIssue(Long t, Long store, String period, Long id, Long costId, String reason, Long user);
+    int resolve(Long t, Long store, String period, Long id, String reply, Long user);
 }

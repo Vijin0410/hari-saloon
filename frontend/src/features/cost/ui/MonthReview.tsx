@@ -218,6 +218,45 @@ export function MonthReview({
           </p>
         )}
       </Card>
+      {!!data.issues.length && (
+        <Card title="工资异议">
+          <Table
+            data={data.issues}
+            rowKey={(r) => r.id}
+            columns={[
+              { title: '员工', render: (r) => staffName(r.costId) },
+              { title: '提交时间', render: (r) => formatDateTime(r.createTime) },
+              {
+                title: '问题',
+                render: (r) => <div className="max-w-xs break-words">{r.reason}</div>,
+              },
+              {
+                title: '复核答复',
+                render: (r) =>
+                  r.reply ? (
+                    <div className="max-w-xs break-words">{r.reply}</div>
+                  ) : manage ? (
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        setAction({
+                          title: '答复工资异议',
+                          description: staffName(r.costId) + ' · ' + r.reason,
+                          confirm: '确认答复',
+                          send: (reason) => costApi.resolve(store, period, r.id, reason),
+                        })
+                      }
+                    >
+                      答复
+                    </Button>
+                  ) : (
+                    '待复核'
+                  ),
+              },
+            ]}
+          />
+        </Card>
+      )}
       {!!data.adjustments.length && (
         <Card title="差额凭据">
           <Table

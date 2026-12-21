@@ -27,6 +27,8 @@ public class MonthReportVO {
     private String fingerprint;
     @Schema(description = "调整记录")
     private List<MonthAdjustmentVO> adjustments;
+    @Schema(description = "工资异议")
+    private List<SalaryIssueVO> issues;
     @Schema(description = "关账前待处理事项")
     private List<String> blockers;
     @Schema(description = "关账送审历史")

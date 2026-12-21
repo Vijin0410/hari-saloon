@@ -5,9 +5,15 @@ import type {
   AdjustmentValues,
   SalaryProfile,
   ProfileValues,
+  AllocationRequest,
+  CostShare,
 } from '@/features/cost/model/costSchemas';
 const base = '/v1/month-cost/';
 export const costApi = {
+  preview: (payload: AllocationRequest) => post<CostShare[]>(base + 'allocations/preview', payload),
+  allocate: (payload: AllocationRequest) => post<void>(base + 'allocations/add', payload),
+  voidAllocation: (storeId: string, period: string, id: string) =>
+    post<void>(base + 'allocations/' + id + '/void', undefined, { params: { storeId, period } }),
   profiles: (storeId: string, staffId: string) =>
     get<SalaryProfile[]>(base + 'profiles', { params: { storeId, staffId } }),
   createProfile: (storeId: string, staffId: string, values: ProfileValues) =>

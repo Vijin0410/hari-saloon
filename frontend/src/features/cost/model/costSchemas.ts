@@ -39,6 +39,8 @@ export interface Cost {
   pending: number;
   commission: number;
   paidAt?: string;
+  allocationId?: string;
+  allocationWeight?: number;
   profileId?: string;
   hourlyRate?: number;
   workHours?: number;
@@ -167,4 +169,37 @@ export function hourlyPay(rate: number, hours: string) {
   const units = Math.round(Number(hours) * 100);
   if (!Number.isFinite(units) || units < 0 || units > 74400) return '';
   return (Math.floor((cents * units + 50) / 100) / 100).toFixed(2);
+}
+
+export const allocationSchema = z
+  .object({
+    weights: z.array(
+      z
+        .string()
+        .refine(
+          (v) => !v || (/^[1-9]\d{0,6}$/.test(v) && Number(v) <= 1000000),
+          '请输入1至1000000的整数',
+        ),
+    ),
+  })
+  .refine(
+    (v) => {
+      const count = v.weights.filter(Boolean).length;
+      return count >= 2 && count <= 100;
+    },
+    { path: ['weights', 'root'], message: '请选择2至100家门店' },
+  );
+export interface AllocationRequest {
+  cost: object;
+  stores: { storeId: string; weight: number }[];
+}
+export interface CostShare {
+  storeId: string;
+  storeName: string;
+  weight: number;
+  amount: number;
+  guarantee: number;
+  bonus: number;
+  deduction: number;
+  employer: number;
 }

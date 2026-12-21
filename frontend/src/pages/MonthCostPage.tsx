@@ -1,3 +1,4 @@
+import { CostAllocation } from '@/features/cost/ui/CostAllocation';
 import { SalaryProfileDrawer } from '@/features/cost/ui/SalaryProfileDrawer';
 import { MonthReview } from '@/features/cost/ui/MonthReview';
 import { AdjustmentDialog } from '@/features/cost/ui/MonthDialogs';
@@ -58,7 +59,11 @@ export function MonthCostPage() {
   const [adjustment, setAdjustment] = useState<{ row?: Cost }>();
   const closed = data?.history.some((h) => h.status === 'APPROVED');
   const pending = data?.history[0]?.status === 'PENDING';
-  const [target, setTarget] = useState<{ id: string; action: 'paid' | 'void'; label: string }>();
+  const [target, setTarget] = useState<{
+    id: string;
+    action: 'paid' | 'void' | 'group';
+    label: string;
+  }>();
   const [busy, setBusy] = useState(false);
   const can = useAuthStore((s) => s.hasPermission('biz:cost:manage'));
   useEffect(() => {
@@ -149,9 +154,15 @@ export function MonthCostPage() {
         <Button
           size="sm"
           variant="danger"
-          onClick={() => setTarget({ id, action: 'void', label: row.evidence ?? '' })}
+          onClick={() =>
+            setTarget({
+              id,
+              action: row.allocationId ? 'group' : 'void',
+              label: row.evidence ?? '',
+            })
+          }
         >
-          作废
+          {row.allocationId ? '整组作废' : '作废'}
         </Button>
       </div>
     );
@@ -274,7 +285,10 @@ export function MonthCostPage() {
                       ) : (
                         r.staffName
                       )}
-                      <div className="text-xs text-zinc-500">{r.evidence ?? '未登记'}</div>
+                      <div className="text-xs text-zinc-500">
+                        {r.evidence ?? '未登记'}
+                        {r.allocationId && ' · 分摊权重 ' + r.allocationWeight}
+                      </div>
                     </>
                   ),
                 },
@@ -333,7 +347,7 @@ export function MonthCostPage() {
               ]}
             />
             <p className="mt-3 text-xs text-zinc-500">
-              底薪加提成与保底取高，再加补贴。实发扣除代扣，雇主成本按应发加额外成本计算。跨店员工按门店登记分摊份额。
+              底薪加提成与保底取高，再加补贴。实发扣除代扣，雇主成本按应发加额外成本计算。跨店分摊按各店份额独立计算保底。
             </p>
           </Card>
           <Card title="费用凭据">
@@ -342,7 +356,11 @@ export function MonthCostPage() {
               data={data.rows.filter((r) => r.category !== 'SALARY')}
               columns={[
                 { title: '类别', render: (r) => types[r.category] },
-                { title: '凭据', render: (r) => r.evidence },
+                {
+                  title: '凭据',
+                  render: (r) =>
+                    r.evidence + (r.allocationId ? ' · 分摊权重 ' + r.allocationWeight : ''),
+                },
                 { title: '金额', render: (r) => money(r.amount) },
                 { title: '操作', render: actions },
               ]}
@@ -380,6 +398,7 @@ export function MonthCostPage() {
           period={period}
           row={edit.row}
           profile={edit.profile}
+          stores={closed ? [] : stores}
           close={() => setEdit(undefined)}
           saved={() => {
             setEdit(undefined);
@@ -389,7 +408,14 @@ export function MonthCostPage() {
       )}
       <ConfirmDialog
         open={!!target}
-        title={target?.action === 'paid' ? '确认已线下发放工资' : '确认作废原凭据'}
+        danger={target?.action !== 'paid'}
+        title={
+          target?.action === 'group'
+            ? '确认作废全部门店的同组凭据'
+            : target?.action === 'paid'
+              ? '确认已线下发放工资'
+              : '确认作废原凭据'
+        }
         description={
           target?.label +
           ' · ' +
@@ -404,7 +430,8 @@ export function MonthCostPage() {
           if (!target) return;
           setBusy(true);
           try {
-            await api.mark(store, period, target.id, target.action);
+            if (target.action === 'group') await api.voidAllocation(store, period, target.id);
+            else await api.mark(store, period, target.id, target.action);
             reload();
           } catch (e) {
             setError(e instanceof Error ? e.message : '登记失败');
@@ -418,6 +445,7 @@ export function MonthCostPage() {
   );
 }
 function CostForm({
+  stores,
   profile,
   row,
   store,
@@ -425,6 +453,7 @@ function CostForm({
   close,
   saved,
 }: {
+  stores: StoreOption[];
   profile?: SalaryProfile;
   row?: Cost;
   store: string;
@@ -433,6 +462,8 @@ function CostForm({
   saved: () => void;
 }) {
   const [error, setError] = useState('');
+  const [allocating, setAllocating] = useState(false);
+  const [allocation, setAllocation] = useState<object>();
   const [useProfile, setUseProfile] = useState(!!profile);
   const hourly = useProfile && profile?.mode === 'HOURLY';
   const schema = wageSchema(period, hourly);
@@ -457,127 +488,158 @@ function CostForm({
   return (
     <Drawer
       open
-      title={row ? '登记工资 · ' + row.staffName : '登记费用'}
+      title={allocation ? '跨店分摊' : row ? '登记工资 · ' + row.staffName : '登记费用'}
       description={period}
       onClose={() => {
-        if (!isSubmitting) close();
+        if (!isSubmitting && !allocating) close();
       }}
     >
-      <form
-        className="space-y-4"
-        onSubmit={handleSubmit(async (v) => {
-          try {
-            await api.add(store, period, {
-              ...v,
-              staffId: row?.staffId,
-              profileId: useProfile ? profile?.id : undefined,
-              workHours: hourly ? v.workHours : undefined,
-            });
-            saved();
-          } catch (e) {
-            setError(e instanceof Error ? e.message : '保存失败');
-          }
-        })}
-      >
-        {profile && (
-          <Card title="计薪依据">
-            <Select
-              aria-label="计薪依据"
-              value={useProfile ? 'profile' : 'manual'}
-              onChange={(e) => {
-                const apply = e.target.value === 'profile';
-                setUseProfile(apply);
-                setValue(
-                  'amount',
-                  apply
-                    ? profile.mode === 'MONTHLY'
-                      ? String(profile.rate)
-                      : hourlyPay(profile.rate, watch('workHours') ?? '')
-                    : '',
-                );
-                setValue('guarantee', apply ? String(profile.guarantee) : '0');
-              }}
-            >
-              <option value="profile">
-                {profile.effectiveMonth} 起 · {profile.mode === 'HOURLY' ? '时薪' : '月薪'}{' '}
-                {money(profile.rate)}
-              </option>
-              <option value="manual">手工登记</option>
-            </Select>
-            {hourly && (
+      {allocation ? (
+        <CostAllocation
+          setBusy={setAllocating}
+          cost={allocation}
+          store={store}
+          stores={stores}
+          salary={!!row}
+          back={() => setAllocation(undefined)}
+          saved={saved}
+        />
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={handleSubmit(async (v) => {
+            try {
+              await api.add(store, period, {
+                ...v,
+                staffId: row?.staffId,
+                profileId: useProfile ? profile?.id : undefined,
+                workHours: hourly ? v.workHours : undefined,
+              });
+              saved();
+            } catch (e) {
+              setError(e instanceof Error ? e.message : '保存失败');
+            }
+          })}
+        >
+          {profile && (
+            <Card title="计薪依据">
+              <Select
+                aria-label="计薪依据"
+                value={useProfile ? 'profile' : 'manual'}
+                onChange={(e) => {
+                  const apply = e.target.value === 'profile';
+                  setUseProfile(apply);
+                  setValue(
+                    'amount',
+                    apply
+                      ? profile.mode === 'MONTHLY'
+                        ? String(profile.rate)
+                        : hourlyPay(profile.rate, watch('workHours') ?? '')
+                      : '',
+                  );
+                  setValue('guarantee', apply ? String(profile.guarantee) : '0');
+                }}
+              >
+                <option value="profile">
+                  {profile.effectiveMonth} 起 · {profile.mode === 'HOURLY' ? '时薪' : '月薪'}{' '}
+                  {money(profile.rate)}
+                </option>
+                <option value="manual">手工登记</option>
+              </Select>
+              {hourly && (
+                <Field
+                  className="mt-3"
+                  label="核实工时（小时）"
+                  required
+                  error={errors.workHours?.message}
+                >
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    invalid={!!errors.workHours}
+                    {...register('workHours', {
+                      onChange: (e) =>
+                        setValue('amount', hourlyPay(profile.rate, e.target.value), {
+                          shouldValidate: true,
+                        }),
+                    })}
+                    onInput={(e) => {
+                      e.currentTarget.value = e.currentTarget.value.replace(/[^0-9.]/g, '');
+                    }}
+                  />
+                </Field>
+              )}
+            </Card>
+          )}
+          {!row && (
+            <Field label="费用类别" error={errors.category?.message}>
+              <Select invalid={!!errors.category} {...register('category')}>
+                {Object.entries(types)
+                  .filter(([k]) => k !== 'SALARY')
+                  .map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+              </Select>
+            </Field>
+          )}
+          <Field label="凭据编号" error={errors.evidence?.message}>
+            <Input maxLength={100} invalid={!!errors.evidence} {...register('evidence')} />
+          </Field>
+          {(['amount', 'guarantee', 'bonus', 'deduction', 'employer'] as const)
+            .filter((k) => row || k === 'amount')
+            .map((k, index) => (
               <Field
-                className="mt-3"
-                label="核实工时（小时）"
-                required
-                error={errors.workHours?.message}
+                key={k}
+                label={
+                  row
+                    ? ['月度底薪', '保底金额', '奖金与补贴', '代扣', '雇主额外成本'][index]
+                    : '本月费用'
+                }
+                error={errors[k]?.message}
               >
                 <Input
                   type="text"
                   inputMode="decimal"
-                  invalid={!!errors.workHours}
-                  {...register('workHours', {
-                    onChange: (e) =>
-                      setValue('amount', hourlyPay(profile.rate, e.target.value), {
-                        shouldValidate: true,
-                      }),
-                  })}
+                  readOnly={useProfile && (k === 'amount' || k === 'guarantee')}
+                  invalid={!!errors[k]}
+                  {...register(k)}
                   onInput={(e) => {
                     e.currentTarget.value = e.currentTarget.value.replace(/[^0-9.]/g, '');
                   }}
                 />
               </Field>
+            ))}
+          {error && (
+            <p role="alert" className="text-rose-500">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" loading={isSubmitting}>
+              保存本店凭据
+            </Button>
+            {stores.length > 1 && !useProfile && (
+              <Button
+                variant="secondary"
+                disabled={isSubmitting}
+                onClick={handleSubmit((v) => {
+                  setAllocation({
+                    ...v,
+                    workHours: undefined,
+                    storeId: store,
+                    period,
+                    staffId: row?.staffId,
+                  });
+                })}
+              >
+                跨店分摊
+              </Button>
             )}
-          </Card>
-        )}
-        {!row && (
-          <Field label="费用类别" error={errors.category?.message}>
-            <Select invalid={!!errors.category} {...register('category')}>
-              {Object.entries(types)
-                .filter(([k]) => k !== 'SALARY')
-                .map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-            </Select>
-          </Field>
-        )}
-        <Field label="凭据编号" error={errors.evidence?.message}>
-          <Input maxLength={100} invalid={!!errors.evidence} {...register('evidence')} />
-        </Field>
-        {(['amount', 'guarantee', 'bonus', 'deduction', 'employer'] as const)
-          .filter((k) => row || k === 'amount')
-          .map((k, index) => (
-            <Field
-              key={k}
-              label={
-                row
-                  ? ['月度底薪', '保底金额', '奖金与补贴', '代扣', '雇主额外成本'][index]
-                  : '本月费用'
-              }
-              error={errors[k]?.message}
-            >
-              <Input
-                type="text"
-                inputMode="decimal"
-                readOnly={useProfile && (k === 'amount' || k === 'guarantee')}
-                invalid={!!errors[k]}
-                {...register(k)}
-                onInput={(e) => {
-                  e.currentTarget.value = e.currentTarget.value.replace(/[^0-9.]/g, '');
-                }}
-              />
-            </Field>
-          ))}
-        {error && (
-          <p role="alert" className="text-rose-500">
-            {error}
-          </p>
-        )}
-        <Button type="submit" loading={isSubmitting}>
-          保存凭据
-        </Button>
-      </form>
+          </div>
+        </form>
+      )}
     </Drawer>
   );
 }

@@ -2,12 +2,14 @@ package com.wangjin.salon.service.controller;
 
 import com.wangjin.common.result.Result;
 import com.wangjin.salon.service.model.form.MonthCostForm;
+import com.wangjin.salon.service.model.form.CostAllocationForm;
 import com.wangjin.salon.service.model.form.MonthActionForm;
 import com.wangjin.salon.service.model.form.MonthAdjustmentForm;
 import com.wangjin.salon.service.model.form.SalaryProfileForm;
 import com.wangjin.salon.service.model.query.SalaryProfileQuery;
 import com.wangjin.salon.service.model.query.MonthCostQuery;
 import com.wangjin.salon.service.model.vo.MonthReportVO;
+import com.wangjin.salon.service.model.vo.CostShareVO;
 import com.wangjin.salon.service.model.vo.SalaryProfileVO;
 import com.wangjin.salon.service.service.MonthCostService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -53,6 +55,29 @@ public class MonthCostController {
     @PreAuthorize("hasAuthority('biz:cost:list')")
     public Result<MonthReportVO> report(@Valid MonthCostQuery query) {
         return Result.success(service.report(query));
+    }
+
+    @PostMapping("/allocations/preview")
+    @Operation(summary = "预览跨店分摊凭据")
+    @PreAuthorize("hasAuthority('biz:cost:manage')")
+    public Result<List<CostShareVO>> preview(@Valid @RequestBody CostAllocationForm form) {
+        return Result.success(service.preview(form));
+    }
+
+    @PostMapping("/allocations/add")
+    @Operation(summary = "按已选门店权重批量登记工资或费用")
+    @PreAuthorize("hasAuthority('biz:cost:manage')")
+    public Result<Void> allocate(@Valid @RequestBody CostAllocationForm form) {
+        service.allocate(form);
+        return Result.success();
+    }
+
+    @PostMapping("/allocations/{id}/void")
+    @Operation(summary = "按本店凭据ID整组作废未发放的分摊凭据")
+    @PreAuthorize("hasAuthority('biz:cost:manage')")
+    public Result<Void> voidAllocation(@PathVariable Long id, @Valid MonthCostQuery query) {
+        service.voidAllocation(query, id);
+        return Result.success();
     }
 
     @PostMapping("/add")

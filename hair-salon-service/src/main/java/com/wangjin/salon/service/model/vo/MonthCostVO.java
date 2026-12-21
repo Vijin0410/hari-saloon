@@ -61,4 +61,10 @@ public class MonthCostVO {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     @Schema(description = "计薪时薪")
     private BigDecimal hourlyRate;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "跨店分摊组ID")
+    private Long allocationId;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "门店分摊权重")
+    private Integer allocationWeight;
 }

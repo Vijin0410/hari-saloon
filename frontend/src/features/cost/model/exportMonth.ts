@@ -12,6 +12,8 @@ export function exportMonth(name: string, data: Report) {
     [
       '员工',
       '凭据',
+      '分摊组',
+      '权重',
       '计薪方式',
       '时薪',
       '核实工时',
@@ -31,6 +33,8 @@ export function exportMonth(name: string, data: Report) {
     ...staff.map((r) => [
       r.staffName,
       r.evidence,
+      r.allocationId ? '组号 ' + r.allocationId : '',
+      r.allocationWeight,
       r.profileId ? (r.hourlyRate == null ? '月薪档' : '时薪档') : r.id ? '手工登记' : '待登记',
       r.hourlyRate,
       r.workHours,
@@ -48,10 +52,16 @@ export function exportMonth(name: string, data: Report) {
       r.paidAt,
     ]),
     [],
-    ['费用类别', '凭据', '金额'],
+    ['费用类别', '凭据', '金额', '分摊组', '权重'],
     ...data.rows
       .filter((r) => r.category !== 'SALARY')
-      .map((r) => [types[r.category], r.evidence, r.amount]),
+      .map((r) => [
+        types[r.category],
+        r.evidence,
+        r.amount,
+        r.allocationId ? '组号 ' + r.allocationId : '',
+        r.allocationWeight,
+      ]),
     [],
     ['调整类型', '凭据', '员工', '金额', '原因', '关联月结单', '登记时间'],
     ...data.adjustments.map((a) => [

@@ -2,6 +2,7 @@ package com.wangjin.salon.service.mapper;
 
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.wangjin.salon.service.model.form.MonthCostForm;
+import java.util.Map;
 import com.wangjin.salon.service.model.form.SalaryProfileForm;
 import com.wangjin.salon.service.model.vo.*;
 import org.apache.ibatis.annotations.*;
@@ -26,6 +27,13 @@ public interface MonthCostMapper {
     List<MonthCostVO> rows(@Param("t") Long tenant,@Param("store") Long store,@Param("period") String period);
     void add(@Param("t") Long tenant,@Param("id") Long id,@Param("r") MonthCostForm form,@Param("user") Long user);
     int mark(@Param("t") Long tenant,@Param("store") Long store,@Param("r") MonthCostVO row,@Param("user") Long user,@Param("paid") boolean paid);
+
+    List<String> lockStores(Long t, List<Long> stores, String period);
+    boolean blocked(Long t, List<Long> stores, String period);
+    boolean conflict(Long t, List<Long> stores, MonthCostForm cost);
+    int insertShares(Long t, Long groupId, MonthCostForm cost, Map<Long, CostShareVO> shares, Long user);
+    List<Long> allocationStores(Long t, Long store, Long id, String period);
+    int voidAllocation(Long t, List<Long> stores, Long id, String period, Long user);
 
     List<MonthCloseVO> history(Long t, Long store, String period);
     String snapshot(Long t, Long store, String period, Long id);

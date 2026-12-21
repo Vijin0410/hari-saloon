@@ -8,6 +8,9 @@ import com.wangjin.common.security.util.SecurityUtils;
 import com.wangjin.salon.service.mapper.MonthCostMapper;
 import com.wangjin.salon.service.model.form.MonthAdjustmentForm;
 import com.wangjin.salon.service.model.form.MonthCostForm;
+import com.wangjin.salon.service.model.form.CostAllocationForm;
+import com.wangjin.salon.service.model.form.StoreWeightForm;
+import com.wangjin.salon.service.service.MoneyAllocation;
 import com.wangjin.salon.service.model.query.FinanceQuery;
 import com.wangjin.salon.service.model.form.SalaryProfileForm;
 import com.wangjin.salon.service.model.query.SalaryProfileQuery;
@@ -244,6 +247,88 @@ public class MonthCostServiceImpl implements MonthCostService {
             mapper.add(tenant, IdUtil.getSnowflakeNextId(), form, SecurityUtils.getUserId());
         } catch (DuplicateKeyException e) {
             throw new BizException("该员工工资或凭据已登记，请先核对原记录");
+        }
+    }
+
+    private Map<Long, String> allocationScope(List<Long> stores, String period, boolean lock) {
+        if (YearMonth.parse(period).isAfter(YearMonth.now(ZONE))) throw new BizException("不可核算未来月份");
+        Map<Long, String> names = finance.storeOptions(null).stream()
+                .collect(Collectors.toMap(FinanceStoreOptionVO::getValue, FinanceStoreOptionVO::getLabel));
+        if (!names.keySet().containsAll(stores)) throw new BizException("无权管理全部分摊门店");
+        Long tenant = SecurityUtils.getTenantId();
+        if (lock && mapper.lockStores(tenant, stores, period).size() != stores.size()) {
+            throw new BizException("分摊门店已变更，请重新选择");
+        }
+        if (mapper.blocked(tenant, stores, period)) throw new BizException("存在已关账或送审中的门店");
+        return names;
+    }
+
+    private List<CostShareVO> shares(CostAllocationForm form, boolean lock) {
+        MonthCostForm cost = form.getCost();
+        var parts = form.getStores().stream().sorted(Comparator.comparing(StoreWeightForm::getStoreId)).toList();
+        List<Long> stores = parts.stream().map(StoreWeightForm::getStoreId).distinct().toList();
+        if (stores.size() < 2 || stores.size() != parts.size() || !stores.contains(cost.getStoreId())) {
+            throw new BizException("请包含当前门店并选择至少两家不同门店");
+        }
+        if (cost.getProfileId() != null || cost.getWorkHours() != null) throw new BizException("请使用手工总额进行跨店分摊");
+        boolean salary = "SALARY".equals(cost.getCategory());
+        if (salary != (cost.getStaffId() != null)) throw new BizException("请核对工资归属员工");
+        if (!salary && (cost.getAmount().signum() <= 0 || cost.getGuarantee().add(cost.getBonus())
+                .add(cost.getEmployer()).add(cost.getDeduction()).signum() != 0)) {
+            throw new BizException("费用须大于零且不可附带工资信息");
+        }
+        var names = allocationScope(stores, cost.getPeriod(), lock);
+        cost.setEvidence(cost.getEvidence().trim());
+        if (mapper.conflict(SecurityUtils.getTenantId(), stores, cost)) {
+            throw new BizException("请核对各店员工归属、已登记工资及重复凭据");
+        }
+        List<BigDecimal> weights = parts.stream().map(part -> BigDecimal.valueOf(part.getWeight())).toList();
+        var amounts = MoneyAllocation.split(cost.getAmount(), weights);
+        var guarantees = MoneyAllocation.split(cost.getGuarantee(), weights);
+        var bonuses = MoneyAllocation.split(cost.getBonus(), weights);
+        var deductions = MoneyAllocation.split(cost.getDeduction(), weights);
+        var employers = MoneyAllocation.split(cost.getEmployer(), weights);
+        List<CostShareVO> result = new ArrayList<>();
+        for (int i = 0; i < stores.size(); i++) {
+            if (!salary && amounts.get(i).signum() == 0) throw new BizException("每店分摊费用须至少一分");
+            var share = new CostShareVO();
+            share.setStoreId(stores.get(i));
+            share.setStoreName(names.get(stores.get(i)));
+            share.setWeight(parts.get(i).getWeight());
+            share.setAmount(amounts.get(i));
+            share.setGuarantee(guarantees.get(i));
+            share.setBonus(bonuses.get(i));
+            share.setDeduction(deductions.get(i));
+            share.setEmployer(employers.get(i));
+            result.add(share);
+        }
+        return result;
+    }
+
+    @Override
+    public List<CostShareVO> preview(CostAllocationForm form) {
+        return shares(form, false);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void allocate(CostAllocationForm form) {
+        Map<Long, CostShareVO> records = new LinkedHashMap<>();
+        for (var share : shares(form, true)) records.put(IdUtil.getSnowflakeNextId(), share);
+        int count = mapper.insertShares(SecurityUtils.getTenantId(), IdUtil.getSnowflakeNextId(),
+                form.getCost(), records, SecurityUtils.getUserId());
+        if (count != records.size()) throw new BizException("分摊凭据登记不完整");
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void voidAllocation(MonthCostQuery query, Long id) {
+        Long tenant = access(query.getStoreId(), query.getPeriod());
+        var stores = mapper.allocationStores(tenant, query.getStoreId(), id, query.getPeriod());
+        if (stores.size() < 2) throw new BizException("未找到有效分摊凭据");
+        allocationScope(stores, query.getPeriod(), true);
+        if (mapper.voidAllocation(tenant, stores, id, query.getPeriod(), SecurityUtils.getUserId()) != stores.size()) {
+            throw new BizException("分摊组内有凭据已发放或状态已变化");
         }
     }
 

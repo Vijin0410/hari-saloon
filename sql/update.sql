@@ -606,3 +606,12 @@ ALTER TABLE salon_month_cost ADD COLUMN IF NOT EXISTS work_hours numeric(5,2);
 COMMENT ON COLUMN salon_month_cost.profile_id IS '计薪时使用的薪酬档ID';
 COMMENT ON COLUMN salon_month_cost.work_hours IS '核实计薪工时';
 COMMIT;
+
+-- 2026-12-21 跨店工资与费用分摊。依赖 salon_month_cost，新增同组标识及权重，存量单店凭据留空。
+BEGIN;
+ALTER TABLE salon_month_cost ADD COLUMN IF NOT EXISTS allocation_id bigint;
+ALTER TABLE salon_month_cost ADD COLUMN IF NOT EXISTS allocation_weight integer;
+COMMENT ON COLUMN salon_month_cost.allocation_id IS '跨店分摊组ID';
+COMMENT ON COLUMN salon_month_cost.allocation_weight IS '门店分摊权重';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_month_allocation_store ON salon_month_cost(tenant_id,allocation_id,store_id) WHERE allocation_id IS NOT NULL;
+COMMIT;

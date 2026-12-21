@@ -12,6 +12,7 @@ import {
   type Roster,
   type Shift,
 } from '@/features/agenda/model/rosterSchemas';
+import { RuleDrawer } from '@/features/agenda/ui/RuleDrawer';
 import { RosterEditor } from '@/features/agenda/ui/RosterEditor';
 import { Card } from '@/shared/ui/Card';
 import { Button } from '@/shared/ui/Button';
@@ -37,6 +38,7 @@ export function RosterPage() {
   const [person, select] = useState('');
   const [batch, setBatch] = useState(false);
   const [dates, choose] = useState<string[]>([]);
+  const [rule, showRule] = useState(false);
   const [open, show] = useState(false);
   const can = useAuthStore((s) => s.hasPermission)('biz:agenda:shift');
   useEffect(() => {
@@ -76,6 +78,7 @@ export function RosterPage() {
     };
   }, [store, month, version]);
   function reset() {
+    showRule(false);
     setData(undefined);
     choose([]);
     show(false);
@@ -124,6 +127,12 @@ export function RosterPage() {
               }}
             >
               {batch ? '退出多选' : '批量排班'}
+            </Button>
+            <Button
+              disabled={!data?.staff.length || days[days.length - 1] < data.today}
+              onClick={() => showRule(true)}
+            >
+              规则排班
             </Button>
           </div>
         )}
@@ -332,6 +341,17 @@ export function RosterPage() {
               <CalendarDays size={15} />
               按上海时间显示，过往日期仅供查看。选择员工可查看每天的工作时间。
             </p>
+            {rule && (
+              <RuleDrawer
+                data={data}
+                dates={days}
+                person={person}
+                can={can}
+                store={store}
+                saved={saved}
+                close={() => showRule(false)}
+              />
+            )}
             {open && (
               <RosterEditor
                 data={data}

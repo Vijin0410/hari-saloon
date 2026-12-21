@@ -70,3 +70,48 @@ export function slide(month: string, delta: number) {
   const [year, m] = month.split('-').map(Number);
   return new Date(Date.UTC(year, m - 1 + delta, 1)).toISOString().slice(0, 7);
 }
+
+export const ruleSchema = z.object({
+  staff: team,
+  mode: z.enum(['weekly', 'cycle', 'rotate']),
+  off: z.array(z.number().int().min(0).max(6)).max(6, '至少保留一个工作日'),
+  anchor: z.iso.date('请选择周期起始日'),
+  work: z.string().regex(/^([1-9]|1[0-4])$/, '请选择工作天数'),
+  rest: z.string().regex(/^[1-7]$/, '请选择休息天数'),
+  early: period,
+  late: period,
+  stagger: z.boolean(),
+});
+export type Rule = z.infer<typeof ruleSchema>;
+export function plan(data: Roster, dates: string[], rule: Rule) {
+  const blocked = new Set(data.entries.map((e) => e.staffId + '-' + e.workDay));
+  const days: Change[] = [];
+  let skipped = 0;
+  const work = Number(rule.work),
+    cycle = work + Number(rule.rest);
+  for (const workDay of dates) {
+    if (workDay < data.today) continue;
+    const delta = Math.floor((Date.parse(workDay) - Date.parse(rule.anchor)) / 86400000);
+    if (rule.mode !== 'weekly' && (!Number.isFinite(delta) || delta < 0)) continue;
+    rule.staff.forEach((staffId, index) => {
+      if (blocked.has(staffId + '-' + workDay)) {
+        skipped++;
+        return;
+      }
+      const offset = rule.stagger ? index : 0;
+      const rest =
+        rule.mode === 'cycle'
+          ? (delta + offset) % cycle >= work
+          : rule.off.includes(weekday(workDay));
+      const late = rule.mode === 'rotate' && (Math.floor(delta / 7) + offset) % 2 === 1;
+      days.push({
+        staffId,
+        workDay,
+        kind: rest ? 'REST' : 'SHIFT',
+        periods: rest ? [] : [late ? rule.late : rule.early],
+        previous: [],
+      });
+    });
+  }
+  return { days, skipped };
+}

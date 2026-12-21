@@ -27,6 +27,7 @@ import { Table } from '@/shared/ui/Table';
 import { Drawer } from '@/shared/ui/Drawer';
 import { Badge } from '@/shared/ui/Badge';
 import { Card } from '@/shared/ui/Card';
+import { EmptyState } from '@/shared/ui/EmptyState';
 import { PageLoading } from '@/shared/ui/PageLoading';
 import { StatCard } from '@/shared/ui/StatCard';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
@@ -35,7 +36,7 @@ const month = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' })
   .format(new Date())
   .slice(0, 7);
 export function MonthCostPage() {
-  const [stores, setStores] = useState<StoreOption[]>([]);
+  const [stores, setStores] = useState<StoreOption[]>();
   const [store, setStore] = useState('');
   const [period, setPeriod] = useState(month);
   const [overview, setOverview] = useState(false);
@@ -69,6 +70,7 @@ export function MonthCostPage() {
   const [busy, setBusy] = useState(false);
   const can = useAuthStore((s) => s.hasPermission('biz:cost:manage'));
   useEffect(() => {
+    if (store) return;
     let live = true;
     financeApi
       .storeOptions()
@@ -76,7 +78,7 @@ export function MonthCostPage() {
         if (live) {
           setStores(list);
           setStore(String(list[0]?.value ?? ''));
-          if (!list.length) setError('暂无可用门店');
+          setError('');
         }
       })
       .catch((e) => {
@@ -85,7 +87,7 @@ export function MonthCostPage() {
     return () => {
       live = false;
     };
-  }, []);
+  }, [store, version]);
   useEffect(() => {
     if (!store || !period) return;
     let live = true;
@@ -105,6 +107,7 @@ export function MonthCostPage() {
     };
   }, [store, period, version]);
   function reload() {
+    if (!store) setStores(undefined);
     setData(undefined);
     setError('');
     refresh((n) => n + 1);
@@ -198,7 +201,7 @@ export function MonthCostPage() {
                 reload();
               }}
             >
-              {stores.map((s) => (
+              {stores?.map((s) => (
                 <option key={s.value} value={s.value}>
                   {s.label}
                 </option>
@@ -220,7 +223,11 @@ export function MonthCostPage() {
           <Button variant="secondary" disabled={!!fetching} onClick={reload}>
             刷新
           </Button>
-          <Button variant="soft" disabled={!period || !!fetching} onClick={() => setOverview(true)}>
+          <Button
+            variant="soft"
+            disabled={!period || !store || !!fetching}
+            onClick={() => setOverview(true)}
+          >
             跨店月报
           </Button>
         </div>
@@ -241,7 +248,9 @@ export function MonthCostPage() {
           {error}
         </p>
       )}
-      {!period ? (
+      {!store && stores?.length === 0 ? (
+        <EmptyState title="暂无可见门店" description="请核对当前租户和门店授权，更新后点击刷新。" />
+      ) : !period ? (
         <p>请选择月份</p>
       ) : !data ? (
         !error && <PageLoading />
@@ -271,7 +280,7 @@ export function MonthCostPage() {
             period={period}
             data={data}
             reload={reload}
-            name={(stores.find((s) => String(s.value) === store)?.label ?? store) + '-' + period}
+            name={(stores?.find((s) => String(s.value) === store)?.label ?? store) + '-' + period}
           />
           <Card
             title="员工工资"
@@ -414,7 +423,7 @@ export function MonthCostPage() {
           period={period}
           row={edit.row}
           profile={edit.profile}
-          stores={closed ? [] : stores}
+          stores={closed ? [] : (stores ?? [])}
           close={() => setEdit(undefined)}
           saved={() => {
             setEdit(undefined);

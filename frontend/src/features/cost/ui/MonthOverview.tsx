@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { download } from '@/features/finance/model/exportFinance';
 import { costApi } from '@/shared/api/modules/costApi';
 import { formatCurrency as money } from '@/shared/lib/format';
+import { Card } from '@/shared/ui/Card';
 import { Button } from '@/shared/ui/Button';
 import { Drawer } from '@/shared/ui/Drawer';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -110,7 +111,7 @@ export function MonthOverview({
         <EmptyState title="暂无可见门店" />
       ) : (
         <div className="space-y-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 min-[370px]:grid-cols-2 lg:grid-cols-4 [&_section]:max-sm:p-3 [&_section>div:nth-child(2)]:max-sm:text-xl">
             <StatCard
               label="已确认净收入"
               value={money(data.revenue)}
@@ -135,47 +136,9 @@ export function MonthOverview({
               导出全部门店
             </Button>
           </div>
-          <Table<StoreSummary>
-            data={data.stores.slice((page - 1) * pageSize, page * pageSize)}
-            rowKey={(s) => s.storeId}
-            columns={[
-              {
-                title: '门店',
-                render: (s) => (
-                  <Button size="sm" variant="soft" onClick={() => selectStore(s.storeId)}>
-                    {s.storeName}
-                  </Button>
-                ),
-              },
-              { title: '已确认净收入', align: 'right', render: (s) => money(s.revenue) },
-              { title: '待确认', align: 'right', render: (s) => money(s.pending) },
-              { title: '员工成本', align: 'right', render: (s) => money(s.salaries) },
-              {
-                title: '已发 / 应登记',
-                align: 'right',
-                render: (s) => s.paidCount + ' / ' + s.staffCount,
-              },
-              {
-                title: '经营费用',
-                align: 'right',
-                render: (s) => (
-                  <>
-                    {money(s.expenses)}
-                    <div className="text-xs text-zinc-500">{s.expenseCount} 张凭据</div>
-                  </>
-                ),
-              },
-              {
-                title: '暂估利润',
-                align: 'right',
-                render: (s) => <strong>{money(s.estimatedProfit)}</strong>,
-              },
-              {
-                title: '最近关账利润',
-                align: 'right',
-                render: (s) => (s.closedProfit == null ? '暂无' : money(s.closedProfit)),
-              },
-            ]}
+          <StoreDetails
+            rows={data.stores.slice((page - 1) * pageSize, page * pageSize)}
+            selectStore={selectStore}
           />
           {data.stores.length > pageSize && (
             <Pagination
@@ -191,5 +154,75 @@ export function MonthOverview({
         </div>
       )}
     </Drawer>
+  );
+}
+
+const metrics: { title: string; align: 'right'; render: (s: StoreSummary) => React.ReactNode }[] = [
+  { title: '已确认净收入', align: 'right', render: (s) => money(s.revenue) },
+  { title: '待确认', align: 'right', render: (s) => money(s.pending) },
+  { title: '员工成本', align: 'right', render: (s) => money(s.salaries) },
+  {
+    title: '已发 / 应登记',
+    align: 'right',
+    render: (s) => s.paidCount + ' / ' + s.staffCount,
+  },
+  {
+    title: '经营费用',
+    align: 'right',
+    render: (s) => (
+      <>
+        {money(s.expenses)}
+        <div className="text-xs text-zinc-500">{s.expenseCount} 张凭据</div>
+      </>
+    ),
+  },
+  {
+    title: '暂估利润',
+    align: 'right',
+    render: (s) => <strong>{money(s.estimatedProfit)}</strong>,
+  },
+  {
+    title: '最近关账利润',
+    align: 'right',
+    render: (s) => (s.closedProfit == null ? '暂无' : money(s.closedProfit)),
+  },
+];
+
+function StoreDetails({
+  rows,
+  selectStore,
+}: {
+  rows: StoreSummary[];
+  selectStore: (id: string) => void;
+}) {
+  const storeButton = (s: StoreSummary) => (
+    <Button size="sm" variant="soft" className="max-w-full" onClick={() => selectStore(s.storeId)}>
+      <span className="truncate">{s.storeName}</span>
+    </Button>
+  );
+  return (
+    <>
+      <Table<StoreSummary>
+        className="hidden lg:block"
+        data={rows}
+        rowKey={(s) => s.storeId}
+        columns={[{ title: '门店', render: storeButton }, ...metrics]}
+      />
+      <div className="space-y-3 lg:hidden">
+        {rows.map((s) => (
+          <Card key={s.storeId}>
+            {storeButton(s)}
+            <dl className="mt-3 grid grid-cols-2 gap-3">
+              {metrics.map((metric) => (
+                <div key={metric.title} className="min-w-0">
+                  <dt className="text-xs text-zinc-500 dark:text-zinc-400">{metric.title}</dt>
+                  <dd className="mt-1 break-words text-sm tabular-nums">{metric.render(s)}</dd>
+                </div>
+              ))}
+            </dl>
+          </Card>
+        ))}
+      </div>
+    </>
   );
 }

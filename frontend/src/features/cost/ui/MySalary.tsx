@@ -98,6 +98,11 @@ export function MySalary({ close }: { close: () => void }) {
                   </Button>
                 }
               >
+                {row.hourlyRate != null && (
+                  <p className="mb-3 text-sm">
+                    时薪 {money(row.hourlyRate)} × {row.workHours} 小时
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   {(
                     [

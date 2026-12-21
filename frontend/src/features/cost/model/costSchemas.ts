@@ -7,9 +7,10 @@ export const types = {
   MATERIAL: '服务耗材',
   OTHER: '其他',
 };
-const amount = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/, '请输入非负金额，最多两位小数');
+export const amount = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/, '请输入非负金额，最多两位小数');
 export const costSchema = z
   .object({
+    workHours: z.string().optional(),
     category: z.enum(['SALARY', 'RENT', 'UTILITY', 'GOODS', 'MATERIAL', 'OTHER']),
     evidence: z.string().trim().min(1, '请填写凭据编号').max(100),
     amount,
@@ -38,6 +39,9 @@ export interface Cost {
   pending: number;
   commission: number;
   paidAt?: string;
+  profileId?: string;
+  hourlyRate?: number;
+  workHours?: number;
   paidCommission?: number;
   verifiedCommission?: number;
   difference: number;
@@ -86,6 +90,8 @@ export interface MySalary {
   storeName: string;
   amount: number;
   guarantee: number;
+  hourlyRate?: number;
+  workHours?: number;
   paidCommission: number;
   bonus: number;
   adjustment: number;
@@ -120,3 +126,45 @@ export const adjustmentSchema = reasonSchema
     message: '调整金额不能为零',
   });
 export type AdjustmentValues = z.infer<typeof adjustmentSchema>;
+
+export const profileSchema = z
+  .object({
+    effectiveMonth: z.string().regex(/^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/, '请选择生效月份'),
+    mode: z.enum(['MONTHLY', 'HOURLY']),
+    rate: amount,
+    guarantee: amount,
+    reason: z.string().trim().min(1, '请填写定薪依据').max(180, '定薪依据最多180字'),
+  })
+  .refine((v) => v.mode !== 'HOURLY' || Number(v.rate) > 0, {
+    path: ['rate'],
+    message: '时薪须大于零',
+  });
+export type ProfileValues = z.infer<typeof profileSchema>;
+export interface SalaryProfile {
+  id: string;
+  effectiveMonth: string;
+  mode: 'MONTHLY' | 'HOURLY';
+  rate: number;
+  guarantee: number;
+  reason: string;
+  voidAt?: string;
+}
+
+export function wageSchema(period: string, hourly: boolean) {
+  const maxHours =
+    new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5)), 0)).getUTCDate() * 24;
+  return costSchema.refine(
+    (v) =>
+      !hourly ||
+      (/^\d{1,3}(\.\d{1,2})?$/.test(v.workHours ?? '') && Number(v.workHours) <= maxHours),
+    { path: ['workHours'], message: '请输入本月有效工时' },
+  );
+}
+
+// 时薪、工时均最多两位小数，用整数分和百分之一小时计算后四舍五入。
+export function hourlyPay(rate: number, hours: string) {
+  const cents = Math.round(rate * 100);
+  const units = Math.round(Number(hours) * 100);
+  if (!Number.isFinite(units) || units < 0 || units > 74400) return '';
+  return (Math.floor((cents * units + 50) / 100) / 100).toFixed(2);
+}

@@ -38,4 +38,10 @@ public class MonthCostForm {
     @Schema(description = "额外雇主成本")
     @NotNull @DecimalMin("0") @Digits(integer=9,fraction=2)
     private BigDecimal employer;
+    @Schema(description = "计薪时使用的薪酬档ID")
+    @Positive
+    private Long profileId;
+    @Schema(description = "核实计薪工时")
+    @DecimalMin("0") @DecimalMax("744") @Digits(integer = 3, fraction = 2, message = "工时最多两位小数")
+    private BigDecimal workHours;
 }

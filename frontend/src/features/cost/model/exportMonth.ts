@@ -12,6 +12,9 @@ export function exportMonth(name: string, data: Report) {
     [
       '员工',
       '凭据',
+      '计薪方式',
+      '时薪',
+      '核实工时',
       '底薪',
       '保底',
       '当前提成',
@@ -28,6 +31,9 @@ export function exportMonth(name: string, data: Report) {
     ...staff.map((r) => [
       r.staffName,
       r.evidence,
+      r.profileId ? (r.hourlyRate == null ? '月薪档' : '时薪档') : r.id ? '手工登记' : '待登记',
+      r.hourlyRate,
+      r.workHours,
       r.amount,
       r.guarantee,
       r.commission,

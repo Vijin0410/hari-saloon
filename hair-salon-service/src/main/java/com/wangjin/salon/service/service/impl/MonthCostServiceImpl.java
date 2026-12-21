@@ -9,6 +9,8 @@ import com.wangjin.salon.service.mapper.MonthCostMapper;
 import com.wangjin.salon.service.model.form.MonthAdjustmentForm;
 import com.wangjin.salon.service.model.form.MonthCostForm;
 import com.wangjin.salon.service.model.query.FinanceQuery;
+import com.wangjin.salon.service.model.form.SalaryProfileForm;
+import com.wangjin.salon.service.model.query.SalaryProfileQuery;
 import com.wangjin.salon.service.model.query.MonthCostQuery;
 import com.wangjin.salon.service.model.vo.*;
 import com.wangjin.salon.service.service.FinanceService;
@@ -19,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -35,10 +38,74 @@ public class MonthCostServiceImpl implements MonthCostService {
 
     private Long access(Long store, String period) {
         if (YearMonth.parse(period).isAfter(YearMonth.now(ZONE))) throw new BizException("不可核算未来月份");
+        return storeAccess(store);
+    }
+
+    private Long storeAccess(Long store) {
         if (finance.storeOptions(null).stream().noneMatch(o -> store.equals(o.getValue()))) {
             throw new BizException("无权核算该门店");
         }
         return SecurityUtils.getTenantId();
+    }
+
+    @Override
+    public List<SalaryProfileVO> profiles(SalaryProfileQuery query) {
+        return mapper.profiles(storeAccess(query.getStoreId()), query.getStoreId(), query.getStaffId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void createProfile(SalaryProfileForm form) {
+        Long tenant = storeAccess(form.getStoreId());
+        if ("HOURLY".equals(form.getMode()) && form.getRate().signum() == 0) {
+            throw new BizException("时薪须大于零");
+        }
+        mapper.lockProfile(tenant, form.getStoreId(), form.getStaffId());
+        if (!mapper.assigned(tenant, form.getStoreId(), form.getStaffId())) {
+            throw new BizException("请选择本店在职员工");
+        }
+        form.setReason(form.getReason().trim());
+        try {
+            mapper.createProfile(tenant, IdUtil.getSnowflakeNextId(), form, SecurityUtils.getUserId());
+        } catch (DuplicateKeyException e) {
+            throw new BizException("该月已有薪酬档，请核对或先停用原档");
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void voidProfile(SalaryProfileQuery query, Long id) {
+        Long tenant = storeAccess(query.getStoreId());
+        mapper.lockProfile(tenant, query.getStoreId(), query.getStaffId());
+        if (mapper.voidProfile(tenant, query.getStoreId(), query.getStaffId(), id, SecurityUtils.getUserId()) != 1) {
+            throw new BizException("薪酬档不存在或已停用");
+        }
+    }
+
+    private void verifyProfile(Long tenant, MonthCostForm form) {
+        if (form.getProfileId() == null) {
+            if (form.getWorkHours() != null) throw new BizException("工时须关联时薪档");
+            return;
+        }
+        mapper.lockProfile(tenant, form.getStoreId(), form.getStaffId());
+        var profile = mapper.profiles(tenant, form.getStoreId(), form.getStaffId()).stream()
+                .filter(p -> p.getVoidAt() == null && p.getEffectiveMonth().compareTo(form.getPeriod()) <= 0)
+                .findFirst().filter(p -> p.getId().equals(form.getProfileId()))
+                .orElseThrow(() -> new BizException("适用薪酬档已变化，请重新打开工资登记"));
+        BigDecimal amount = profile.getRate();
+        if ("HOURLY".equals(profile.getMode())) {
+            BigDecimal hours = form.getWorkHours();
+            int maxHours = YearMonth.parse(form.getPeriod()).lengthOfMonth() * 24;
+            if (hours == null || hours.signum() < 0 || hours.compareTo(BigDecimal.valueOf(maxHours)) > 0) {
+                throw new BizException("请输入本月有效工时");
+            }
+            amount = amount.multiply(hours).setScale(2, RoundingMode.HALF_UP);
+        } else if (form.getWorkHours() != null) {
+            throw new BizException("月薪档无需填写工时");
+        }
+        if (amount.compareTo(form.getAmount()) != 0 || profile.getGuarantee().compareTo(form.getGuarantee()) != 0) {
+            throw new BizException("底薪或保底与薪酬档不符，请重新核对");
+        }
     }
 
     private Long lock(Long store, String period) {
@@ -165,7 +232,9 @@ public class MonthCostServiceImpl implements MonthCostService {
             if (form.getStaffId() == null || mapper.rows(tenant, form.getStoreId(), form.getPeriod()).stream()
                     .noneMatch(r -> form.getStaffId().equals(r.getStaffId())
                             && (!closed || (r.getId() == null && r.getCurrentSettlementIds() != null)))) throw new BizException("请选择本店工资归属员工");
-        } else if (form.getStaffId() != null || form.getAmount().signum() <= 0 ||
+            verifyProfile(tenant, form);
+        } else if (form.getProfileId() != null || form.getWorkHours() != null
+                || form.getStaffId() != null || form.getAmount().signum() <= 0 ||
                 form.getGuarantee().add(form.getBonus()).add(form.getEmployer()).add(form.getDeduction()).signum() != 0) {
             throw new BizException("费用须大于零且不可附带工资信息");
         }

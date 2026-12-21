@@ -1,6 +1,7 @@
 package com.wangjin.salon.service.model.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 import java.time.LocalDateTime;
 import java.math.BigDecimal;
@@ -33,4 +34,10 @@ public class MySalaryVO {
     private LocalDateTime paidAt;
     @Schema(description = "本人异议及答复")
     private List<SalaryIssueVO> issues;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "核实计薪工时")
+    private BigDecimal workHours;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "计薪时薪")
+    private BigDecimal hourlyRate;
 }

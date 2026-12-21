@@ -4,12 +4,16 @@ import com.wangjin.common.result.Result;
 import com.wangjin.salon.service.model.form.MonthCostForm;
 import com.wangjin.salon.service.model.form.MonthActionForm;
 import com.wangjin.salon.service.model.form.MonthAdjustmentForm;
+import com.wangjin.salon.service.model.form.SalaryProfileForm;
+import com.wangjin.salon.service.model.query.SalaryProfileQuery;
 import com.wangjin.salon.service.model.query.MonthCostQuery;
 import com.wangjin.salon.service.model.vo.MonthReportVO;
+import com.wangjin.salon.service.model.vo.SalaryProfileVO;
 import com.wangjin.salon.service.service.MonthCostService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -20,6 +24,29 @@ import org.springframework.web.bind.annotation.*;
 @RequiredArgsConstructor
 public class MonthCostController {
     private final MonthCostService service;
+
+    @GetMapping("/profiles")
+    @Operation(summary = "查看门店员工的薪酬档历史")
+    @PreAuthorize("hasAuthority('biz:cost:list')")
+    public Result<List<SalaryProfileVO>> profiles(@Valid SalaryProfileQuery query) {
+        return Result.success(service.profiles(query));
+    }
+
+    @PostMapping("/profiles/add")
+    @Operation(summary = "按生效月新增薪酬档")
+    @PreAuthorize("hasAuthority('biz:cost:manage')")
+    public Result<Void> createProfile(@Valid @RequestBody SalaryProfileForm form) {
+        service.createProfile(form);
+        return Result.success();
+    }
+
+    @PostMapping("/profiles/{id}/void")
+    @Operation(summary = "停用薪酬档，已登记的工资继续使用原档")
+    @PreAuthorize("hasAuthority('biz:cost:manage')")
+    public Result<Void> voidProfile(@PathVariable Long id, @Valid SalaryProfileQuery query) {
+        service.voidProfile(query, id);
+        return Result.success();
+    }
 
     @GetMapping("/report")
     @Operation(summary="门店月度工资与利润暂估")

@@ -568,3 +568,41 @@ COMMENT ON COLUMN salon_salary_issue.review_time IS '复核时间';
 CREATE UNIQUE INDEX IF NOT EXISTS uk_salary_issue_open ON salon_salary_issue(tenant_id,cost_id) WHERE review_time IS NULL;
 CREATE INDEX IF NOT EXISTS idx_salary_issue_month ON salon_salary_issue(tenant_id,store_id,period);
 COMMIT;
+
+-- 2026-12-21 员工薪酬档与实核工时。依赖 salon_month_cost，手工工资保留，历史记录无需回填。
+BEGIN;
+CREATE TABLE IF NOT EXISTS salon_salary_profile (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    staff_id bigint NOT NULL,
+    effective_month varchar(7) NOT NULL,
+    mode varchar(10) NOT NULL CHECK (mode IN ('MONTHLY','HOURLY')),
+    rate numeric(11,2) NOT NULL CHECK (rate >= 0),
+    guarantee numeric(11,2) NOT NULL CHECK (guarantee >= 0),
+    reason varchar(180) NOT NULL,
+    create_by bigint NOT NULL,
+    create_time timestamp NOT NULL DEFAULT now(),
+    void_by bigint,
+    void_at timestamp
+);
+COMMENT ON TABLE salon_salary_profile IS '门店员工薪酬档版本';
+COMMENT ON COLUMN salon_salary_profile.id IS '薪酬档ID';
+COMMENT ON COLUMN salon_salary_profile.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_salary_profile.store_id IS '计薪门店ID';
+COMMENT ON COLUMN salon_salary_profile.staff_id IS '员工ID';
+COMMENT ON COLUMN salon_salary_profile.effective_month IS '生效月份';
+COMMENT ON COLUMN salon_salary_profile.mode IS '计薪方式，MONTHLY月薪、HOURLY时薪';
+COMMENT ON COLUMN salon_salary_profile.rate IS '月度底薪或每小时工资';
+COMMENT ON COLUMN salon_salary_profile.guarantee IS '月度保底金额';
+COMMENT ON COLUMN salon_salary_profile.reason IS '定薪依据';
+COMMENT ON COLUMN salon_salary_profile.create_by IS '登记人ID';
+COMMENT ON COLUMN salon_salary_profile.create_time IS '登记时间';
+COMMENT ON COLUMN salon_salary_profile.void_by IS '停用人ID';
+COMMENT ON COLUMN salon_salary_profile.void_at IS '停用时间';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_salary_profile_month ON salon_salary_profile(tenant_id,store_id,staff_id,effective_month) WHERE void_at IS NULL;
+ALTER TABLE salon_month_cost ADD COLUMN IF NOT EXISTS profile_id bigint;
+ALTER TABLE salon_month_cost ADD COLUMN IF NOT EXISTS work_hours numeric(5,2);
+COMMENT ON COLUMN salon_month_cost.profile_id IS '计薪时使用的薪酬档ID';
+COMMENT ON COLUMN salon_month_cost.work_hours IS '核实计薪工时';
+COMMIT;

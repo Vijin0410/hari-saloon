@@ -2,6 +2,7 @@ package com.wangjin.salon.service.mapper;
 
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.wangjin.salon.service.model.form.MonthCostForm;
+import com.wangjin.salon.service.model.form.SalaryProfileForm;
 import com.wangjin.salon.service.model.vo.*;
 import org.apache.ibatis.annotations.*;
 
@@ -13,6 +14,14 @@ public interface MonthCostMapper {
     // PostgreSQL 事务锁将同门店、同月份的凭据、工资和关账操作串行化。
     @Select("SELECT pg_advisory_xact_lock(hashtextextended(concat_ws('/', 'month-cost', #{t}::text, #{store}::text, #{period}::text), 0))::text")
     String lock(@Param("t") Long tenant, @Param("store") Long store, @Param("period") String period);
+
+    @Select("SELECT pg_advisory_xact_lock(hashtextextended(concat_ws('/', 'salary-profile', #{t}::text, #{store}::text, #{staff}::text), 0))::text")
+    String lockProfile(Long t, Long store, Long staff);
+
+    boolean assigned(Long t, Long store, Long staff);
+    List<SalaryProfileVO> profiles(Long t, Long store, Long staff);
+    void createProfile(Long t, Long id, SalaryProfileForm form, Long user);
+    int voidProfile(Long t, Long store, Long staff, Long id, Long user);
 
     List<MonthCostVO> rows(@Param("t") Long tenant,@Param("store") Long store,@Param("period") String period);
     void add(@Param("t") Long tenant,@Param("id") Long id,@Param("r") MonthCostForm form,@Param("user") Long user);

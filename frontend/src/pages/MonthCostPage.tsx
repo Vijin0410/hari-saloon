@@ -1,3 +1,4 @@
+import { SalaryProfileDrawer } from '@/features/cost/ui/SalaryProfileDrawer';
 import { MonthReview } from '@/features/cost/ui/MonthReview';
 import { AdjustmentDialog } from '@/features/cost/ui/MonthDialogs';
 import { useEffect, useState } from 'react';
@@ -7,7 +8,14 @@ import { costApi as api } from '@/shared/api/modules/costApi';
 import { storeApi } from '@/shared/api/modules/systemApi';
 import { useAuthStore } from '@/store/useAuthStore';
 import type { StoreOption } from '@/features/system/model/systemTypes';
-import { costSchema, types, type Report, type Cost } from '@/features/cost/model/costSchemas';
+import {
+  wageSchema,
+  hourlyPay,
+  type SalaryProfile,
+  types,
+  type Report,
+  type Cost,
+} from '@/features/cost/model/costSchemas';
 import { formatCurrency as money } from '@/shared/lib/format';
 import { Input } from '@/shared/ui/Input';
 import { Field } from '@/shared/ui/Field';
@@ -31,7 +39,22 @@ export function MonthCostPage() {
   const [data, setData] = useState<Report>();
   const [error, setError] = useState('');
   const [version, refresh] = useState(0);
-  const [edit, setEdit] = useState<{ row?: Cost }>();
+  const [edit, setEdit] = useState<{ row?: Cost; profile?: SalaryProfile }>();
+  const [employee, setEmployee] = useState<Cost>();
+  const [fetching, setFetching] = useState('');
+  async function registerSalary(row: Cost) {
+    if (!row.staffId) return;
+    setFetching(row.staffId);
+    setError('');
+    try {
+      const list = await api.profiles(store, row.staffId);
+      setEdit({ row, profile: list.find((p) => !p.voidAt && p.effectiveMonth <= period) });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '读取薪酬档失败');
+    } finally {
+      setFetching('');
+    }
+  }
   const [adjustment, setAdjustment] = useState<{ row?: Cost }>();
   const closed = data?.history.some((h) => h.status === 'APPROVED');
   const pending = data?.history[0]?.status === 'PENDING';
@@ -99,7 +122,13 @@ export function MonthCostPage() {
     if (closed && !id && !row.currentSettlementIds) return '待提成月结';
     if (!id)
       return row.staffId ? (
-        <Button size="sm" variant="soft" onClick={() => setEdit({ row })}>
+        <Button
+          size="sm"
+          variant="soft"
+          loading={fetching === row.staffId}
+          disabled={!!fetching}
+          onClick={() => void registerSalary(row)}
+        >
           登记工资
         </Button>
       ) : (
@@ -140,7 +169,7 @@ export function MonthCostPage() {
           <Button onClick={() => setAdjustment({})}>登记费用差额</Button>
         )}
         {can && !pending && !closed && (
-          <Button disabled={!data} onClick={() => setEdit({})}>
+          <Button disabled={!data || !!fetching} onClick={() => setEdit({})}>
             登记费用
           </Button>
         )}
@@ -149,6 +178,7 @@ export function MonthCostPage() {
         <div className="flex flex-wrap items-end gap-3">
           <Field label="门店">
             <Select
+              disabled={!!fetching}
               value={store}
               onChange={(e) => {
                 setStore(e.target.value);
@@ -165,6 +195,7 @@ export function MonthCostPage() {
           <Field label="归属月份">
             <Input
               type="month"
+              disabled={!!fetching}
               value={period}
               max={month}
               onChange={(e) => {
@@ -173,7 +204,7 @@ export function MonthCostPage() {
               }}
             />
           </Field>
-          <Button variant="secondary" onClick={reload}>
+          <Button variant="secondary" disabled={!!fetching} onClick={reload}>
             刷新
           </Button>
         </div>
@@ -231,14 +262,37 @@ export function MonthCostPage() {
                   title: '员工 / 凭据',
                   render: (r) => (
                     <>
-                      {r.staffName}
+                      {r.staffId ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!!fetching}
+                          onClick={() => setEmployee(r)}
+                        >
+                          {r.staffName} · 薪酬档
+                        </Button>
+                      ) : (
+                        r.staffName
+                      )}
                       <div className="text-xs text-zinc-500">{r.evidence ?? '未登记'}</div>
                     </>
                   ),
                 },
                 {
                   title: '底薪 / 保底',
-                  render: (r) => (r.id ? money(r.amount) + ' / ' + money(r.guarantee) : '暂无'),
+                  render: (r) =>
+                    r.id ? (
+                      <>
+                        {money(r.amount)} / {money(r.guarantee)}
+                        {r.hourlyRate != null && (
+                          <div className="text-xs text-zinc-500">
+                            {money(r.hourlyRate)} × {r.workHours} 小时
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      '暂无'
+                    ),
                 },
                 {
                   title: '提成',
@@ -311,11 +365,21 @@ export function MonthCostPage() {
           }}
         />
       )}
+      {employee && (
+        <SalaryProfileDrawer
+          store={store}
+          period={period}
+          row={employee}
+          manage={can}
+          close={() => setEmployee(undefined)}
+        />
+      )}
       {edit && (
         <CostForm
           store={store}
           period={period}
           row={edit.row}
+          profile={edit.profile}
           close={() => setEdit(undefined)}
           saved={() => {
             setEdit(undefined);
@@ -354,12 +418,14 @@ export function MonthCostPage() {
   );
 }
 function CostForm({
+  profile,
   row,
   store,
   period,
   close,
   saved,
 }: {
+  profile?: SalaryProfile;
   row?: Cost;
   store: string;
   period: string;
@@ -367,16 +433,21 @@ function CostForm({
   saved: () => void;
 }) {
   const [error, setError] = useState('');
+  const [useProfile, setUseProfile] = useState(!!profile);
+  const hourly = useProfile && profile?.mode === 'HOURLY';
+  const schema = wageSchema(period, hourly);
   const {
     register,
+    watch,
+    setValue,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<import('zod').infer<typeof costSchema>>({
-    resolver: zodResolver(costSchema),
+  } = useForm<import('zod').infer<typeof schema>>({
+    resolver: zodResolver(schema),
     defaultValues: {
       category: row ? 'SALARY' : 'RENT',
-      amount: '',
-      guarantee: '0',
+      amount: profile ? String(hourly ? 0 : profile.rate) : '',
+      guarantee: String(profile?.guarantee ?? 0),
       bonus: '0',
       deduction: '0',
       employer: '0',
@@ -396,13 +467,68 @@ function CostForm({
         className="space-y-4"
         onSubmit={handleSubmit(async (v) => {
           try {
-            await api.add(store, period, { ...v, staffId: row?.staffId });
+            await api.add(store, period, {
+              ...v,
+              staffId: row?.staffId,
+              profileId: useProfile ? profile?.id : undefined,
+              workHours: hourly ? v.workHours : undefined,
+            });
             saved();
           } catch (e) {
             setError(e instanceof Error ? e.message : '保存失败');
           }
         })}
       >
+        {profile && (
+          <Card title="计薪依据">
+            <Select
+              aria-label="计薪依据"
+              value={useProfile ? 'profile' : 'manual'}
+              onChange={(e) => {
+                const apply = e.target.value === 'profile';
+                setUseProfile(apply);
+                setValue(
+                  'amount',
+                  apply
+                    ? profile.mode === 'MONTHLY'
+                      ? String(profile.rate)
+                      : hourlyPay(profile.rate, watch('workHours') ?? '')
+                    : '',
+                );
+                setValue('guarantee', apply ? String(profile.guarantee) : '0');
+              }}
+            >
+              <option value="profile">
+                {profile.effectiveMonth} 起 · {profile.mode === 'HOURLY' ? '时薪' : '月薪'}{' '}
+                {money(profile.rate)}
+              </option>
+              <option value="manual">手工登记</option>
+            </Select>
+            {hourly && (
+              <Field
+                className="mt-3"
+                label="核实工时（小时）"
+                required
+                error={errors.workHours?.message}
+              >
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  invalid={!!errors.workHours}
+                  {...register('workHours', {
+                    onChange: (e) =>
+                      setValue('amount', hourlyPay(profile.rate, e.target.value), {
+                        shouldValidate: true,
+                      }),
+                  })}
+                  onInput={(e) => {
+                    e.currentTarget.value = e.currentTarget.value.replace(/[^0-9.]/g, '');
+                  }}
+                />
+              </Field>
+            )}
+          </Card>
+        )}
         {!row && (
           <Field label="费用类别" error={errors.category?.message}>
             <Select invalid={!!errors.category} {...register('category')}>
@@ -434,6 +560,7 @@ function CostForm({
               <Input
                 type="text"
                 inputMode="decimal"
+                readOnly={useProfile && (k === 'amount' || k === 'guarantee')}
                 invalid={!!errors[k]}
                 {...register(k)}
                 onInput={(e) => {

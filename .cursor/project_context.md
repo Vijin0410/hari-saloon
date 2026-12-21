@@ -2,6 +2,8 @@
 
 ## 最近更新（2026-12-21）
 
+- GET /api/v1/month-cost/profiles 按 storeId、staffId 返回薪酬档，POST /profiles/add 和 /profiles/{id}/void 复用工资管理权限。工资登记支持 profileId 和 workHours，月报导出及本人查薪包含核实工时。
+
 - GET `/api/v1/my-work/salaries` 按 period 返回本人可见门店的已发工资。POST `/api/v1/my-work/salaries/{id}/issues/add` 提交本人异议，复用 biz:myWork:list。POST `/api/v1/month-cost/issues/{id}/resolve` 由 biz:cost:manage 答复。
 
 - 门店月报 `/api/v1/month-cost` 下新增 POST /close/submit、/adjustments/add（biz:cost:manage），/close/{id}/approve、/close/{id}/return（biz:cost:review，菜单 293），GET /close/{id}/detail（biz:cost:list）。均按 storeId、period 限制，FinanceService.summary 复用财务汇总。

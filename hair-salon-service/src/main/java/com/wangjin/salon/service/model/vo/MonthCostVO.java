@@ -1,6 +1,7 @@
 package com.wangjin.salon.service.model.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -51,4 +52,13 @@ public class MonthCostVO {
     private BigDecimal difference;
     @Schema(description = "最近核定的提成总额")
     private BigDecimal verifiedCommission;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "计薪时使用的薪酬档ID")
+    private Long profileId;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "核实计薪工时")
+    private BigDecimal workHours;
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @Schema(description = "计薪时薪")
+    private BigDecimal hourlyRate;
 }

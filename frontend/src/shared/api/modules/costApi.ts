@@ -1,7 +1,19 @@
 import { get, post } from '@/shared/api/client';
-import type { Report, MySalary, AdjustmentValues } from '@/features/cost/model/costSchemas';
+import type {
+  Report,
+  MySalary,
+  AdjustmentValues,
+  SalaryProfile,
+  ProfileValues,
+} from '@/features/cost/model/costSchemas';
 const base = '/v1/month-cost/';
 export const costApi = {
+  profiles: (storeId: string, staffId: string) =>
+    get<SalaryProfile[]>(base + 'profiles', { params: { storeId, staffId } }),
+  createProfile: (storeId: string, staffId: string, values: ProfileValues) =>
+    post<void>(base + 'profiles/add', { storeId, staffId, ...values }),
+  voidProfile: (storeId: string, staffId: string, id: string) =>
+    post<void>(base + 'profiles/' + id + '/void', undefined, { params: { storeId, staffId } }),
   report: (storeId: string, period: string) =>
     get<Report>(base + 'report', { params: { storeId, period } }),
   add: (storeId: string, period: string, data: object) =>

@@ -1,99 +1,296 @@
 package com.wangjin.salon.service.service.impl;
 
 import cn.hutool.core.util.IdUtil;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.wangjin.common.exception.BizException;
 import com.wangjin.common.security.util.SecurityUtils;
 import com.wangjin.salon.service.mapper.MonthCostMapper;
+import com.wangjin.salon.service.model.form.MonthAdjustmentForm;
 import com.wangjin.salon.service.model.form.MonthCostForm;
-import com.wangjin.salon.service.model.query.*;
+import com.wangjin.salon.service.model.query.FinanceQuery;
+import com.wangjin.salon.service.model.query.MonthCostQuery;
 import com.wangjin.salon.service.model.vo.*;
-import com.wangjin.salon.service.service.*;
+import com.wangjin.salon.service.service.FinanceService;
+import com.wangjin.salon.service.service.MonthCostService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.*;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.ZoneId;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 public class MonthCostServiceImpl implements MonthCostService {
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private final MonthCostMapper mapper;
     private final FinanceService finance;
-    private static final ZoneId ZONE=ZoneId.of("Asia/Shanghai");
+    private final ObjectMapper json;
 
-    private Long access(Long store,String period) {
+    private Long access(Long store, String period) {
         if (YearMonth.parse(period).isAfter(YearMonth.now(ZONE))) throw new BizException("不可核算未来月份");
-        if (finance.storeOptions(null).stream().noneMatch(o->store.equals(o.getValue())))
+        if (finance.storeOptions(null).stream().noneMatch(o -> store.equals(o.getValue()))) {
             throw new BizException("无权核算该门店");
+        }
         return SecurityUtils.getTenantId();
+    }
+
+    private Long lock(Long store, String period) {
+        Long tenant = access(store, period);
+        mapper.lock(tenant, store, period);
+        return tenant;
+    }
+
+    private static boolean submitted(List<MonthCloseVO> history) {
+        return !history.isEmpty() && "PENDING".equals(history.get(0).getStatus());
+    }
+
+    private static Optional<MonthCloseVO> approved(List<MonthCloseVO> history) {
+        return history.stream().filter(h -> "APPROVED".equals(h.getStatus())).findFirst();
+    }
+
+    private boolean isClosedForEdit(Long tenant, Long store, String period) {
+        var history = mapper.history(tenant, store, period);
+        if (submitted(history)) throw new BizException("月报正在复核，请先退回");
+        return approved(history).isPresent();
     }
 
     @Override
     public MonthReportVO report(MonthCostQuery q) {
-        Long tenant=access(q.getStoreId(),q.getPeriod());
-        var month=YearMonth.parse(q.getPeriod());
-        var query=new FinanceQuery();
-        query.setStoreId(q.getStoreId());
+        Long tenant = access(q.getStoreId(), q.getPeriod());
+        var history = mapper.history(tenant, q.getStoreId(), q.getPeriod());
+        var last = approved(history);
+        var report = calculate(tenant, q, last.isPresent());
+        report.setChanged(last.isPresent() && !matches(tenant, q, last.get().getId(), report));
+        report.setHistory(history);
+        return report;
+    }
+
+    private MonthReportVO calculate(Long tenant, MonthCostQuery q, boolean closed) {
+        Long store = q.getStoreId();
+        String period = q.getPeriod();
+        var month = YearMonth.parse(period);
+        var query = new FinanceQuery();
+        query.setStoreId(store);
         query.setStartDate(month.atDay(1));
-        query.setEndDate(month.equals(YearMonth.now(ZONE))?LocalDate.now(ZONE):month.atEndOfMonth());
-        var summary=finance.report(query).getSummary();
-        var rows=mapper.rows(tenant,q.getStoreId(),q.getPeriod());
-        BigDecimal salaries=BigDecimal.ZERO, expenses=BigDecimal.ZERO;
-        long missing=0;
-        for (var row:rows) {
-            if (!"SALARY".equals(row.getCategory())) {
-                expenses=expenses.add(row.getAmount());
-                continue;
-            }
-            if (row.getId()==null) {
-                missing++;
-                salaries=salaries.add(row.getCommission());
-                continue;
-            }
-            BigDecimal basis=row.getPaidAt()==null?row.getCommission():row.getPaidCommission();
-            BigDecimal gross=row.getAmount().add(basis).max(row.getGuarantee()).add(row.getBonus());
-            row.setGross(gross);
-            row.setNet(gross.subtract(row.getDeduction()));
-            salaries=salaries.add(gross).add(row.getEmployer());
-        }
-        MonthReportVO result=new MonthReportVO();
-        result.setRows(rows);
+        query.setEndDate(month.equals(YearMonth.now(ZONE)) ? LocalDate.now(ZONE) : month.atEndOfMonth());
+        var summary = finance.summary(query);
+        var result = new MonthReportVO();
+        result.setFingerprint(summary.getFingerprint());
         result.setRevenue(summary.getConfirmedNetRevenue());
         result.setPending(summary.getPendingAmount());
+        result.setAdjustments(mapper.adjustments(tenant, store, period));
+        // 关账后新入职的员工不应成为旧月漏发。迟到的历史提成仍参与核查。
+        var rows = mapper.rows(tenant, store, period).stream()
+                .filter(r -> !closed || r.getId() != null || r.getPending() > 0 || r.getCurrentSettlementIds() != null)
+                .toList();
+        result.setRows(rows);
+        var adjustments = result.getAdjustments().stream().filter(a -> a.getCostId() != null)
+                .collect(Collectors.groupingBy(MonthAdjustmentVO::getCostId));
+        BigDecimal salaries = BigDecimal.ZERO;
+        BigDecimal expenses = result.getAdjustments().stream().filter(a -> a.getCostId() == null)
+                .map(MonthAdjustmentVO::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        long missing = 0;
+        for (var row : rows) {
+            if (!"SALARY".equals(row.getCategory())) {
+                expenses = expenses.add(row.getAmount());
+            } else if (row.getId() == null) {
+                missing++;
+                salaries = salaries.add(row.getCommission());
+            } else {
+                payroll(row, adjustments.getOrDefault(row.getId(), List.of()));
+                salaries = salaries.add(row.getGross()).add(row.getEmployer());
+            }
+        }
         result.setMissing(missing);
         result.setSalaries(salaries);
         result.setExpenses(expenses);
         result.setEstimatedProfit(result.getRevenue().subtract(salaries).subtract(expenses));
+        result.setBlockers(blockers(month, result));
         return result;
     }
 
-    @Override @Transactional(rollbackFor=Exception.class)
+    private static BigDecimal basePay(MonthCostVO row, BigDecimal commission) {
+        return row.getAmount().add(commission).max(row.getGuarantee());
+    }
+
+    private static void payroll(MonthCostVO row, List<MonthAdjustmentVO> adjustments) {
+        BigDecimal basis = row.getPaidAt() == null ? row.getCommission() : row.getPaidCommission();
+        BigDecimal verified = basis;
+        BigDecimal extra = BigDecimal.ZERO;
+        for (var adjustment : adjustments) {
+            extra = extra.add(adjustment.getAmount());
+            if (adjustment.getCommission() != null) verified = adjustment.getCommission();
+        }
+        row.setVerifiedCommission(verified);
+        row.setDifference(basePay(row, row.getCommission()).subtract(basePay(row, verified)));
+        row.setAdjustment(extra);
+        row.setGross(basePay(row, basis).add(row.getBonus()).add(extra));
+        row.setNet(row.getGross().subtract(row.getDeduction()));
+    }
+
+    private static List<String> blockers(YearMonth month, MonthReportVO report) {
+        var reasons = new ArrayList<String>();
+        if (!month.isBefore(YearMonth.now(ZONE))) reasons.add("营业月尚未结束");
+        if (report.getPending().signum() != 0) reasons.add("消费净收入待确认");
+        if (report.getMissing() > 0) reasons.add(report.getMissing() + " 人未登记工资或待补归属");
+        var staff = report.getRows().stream().filter(r -> "SALARY".equals(r.getCategory())).toList();
+        long pending = staff.stream().mapToLong(MonthCostVO::getPending).sum();
+        if (pending > 0) reasons.add(pending + " 条提成未月结");
+        if (staff.stream().anyMatch(r -> r.getId() != null && r.getPaidAt() == null)) reasons.add("工资尚未登记发放");
+        if (staff.stream().anyMatch(MonthCostServiceImpl::needsVerification)) reasons.add("发放后提成有变动，请核定差额");
+        return reasons;
+    }
+
+    private static boolean needsVerification(MonthCostVO row) {
+        return row.getPaidAt() != null && row.getVerifiedCommission().compareTo(row.getCommission()) != 0;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
     public void add(MonthCostForm form) {
-        Long tenant=access(form.getStoreId(),form.getPeriod());
+        Long tenant = lock(form.getStoreId(), form.getPeriod());
+        boolean closed = isClosedForEdit(tenant, form.getStoreId(), form.getPeriod());
+        if (closed && !"SALARY".equals(form.getCategory())) throw new BizException("已关账，请登记费用差额");
         form.setEvidence(form.getEvidence().trim());
         if ("SALARY".equals(form.getCategory())) {
-            if (form.getStaffId()==null || mapper.rows(tenant,form.getStoreId(),form.getPeriod()).stream()
-                    .noneMatch(r->form.getStaffId().equals(r.getStaffId()))) throw new BizException("请选择本店工资归属员工");
-        } else if (form.getStaffId()!=null || form.getAmount().signum()<=0 ||
-                form.getGuarantee().add(form.getBonus()).add(form.getEmployer()).add(form.getDeduction()).signum()!=0)
+            if (form.getStaffId() == null || mapper.rows(tenant, form.getStoreId(), form.getPeriod()).stream()
+                    .noneMatch(r -> form.getStaffId().equals(r.getStaffId())
+                            && (!closed || (r.getId() == null && r.getCurrentSettlementIds() != null)))) throw new BizException("请选择本店工资归属员工");
+        } else if (form.getStaffId() != null || form.getAmount().signum() <= 0 ||
+                form.getGuarantee().add(form.getBonus()).add(form.getEmployer()).add(form.getDeduction()).signum() != 0) {
             throw new BizException("费用须大于零且不可附带工资信息");
+        }
+        if (mapper.adjustments(tenant, form.getStoreId(), form.getPeriod()).stream()
+                .anyMatch(a -> form.getEvidence().equals(a.getEvidence()))) throw new BizException("凭据编号已使用");
         try {
-            mapper.add(tenant,IdUtil.getSnowflakeNextId(),form,SecurityUtils.getUserId());
+            mapper.add(tenant, IdUtil.getSnowflakeNextId(), form, SecurityUtils.getUserId());
         } catch (DuplicateKeyException e) {
             throw new BizException("该员工工资或凭据已登记，请先核对原记录");
         }
     }
 
-    @Override @Transactional(rollbackFor=Exception.class)
-    public void mark(MonthCostQuery q,Long id,boolean paid) {
-        var row=report(q).getRows().stream().filter(r->id.equals(r.getId())).findFirst()
-                .orElseThrow(()->new BizException("未找到该月记录"));
-        if (paid && (row.getStaffId()==null || row.getPending()>0 || row.getNet().signum()<0
-                || !YearMonth.parse(q.getPeriod()).isBefore(YearMonth.now(ZONE))))
-            throw new BizException("请在月末后核对实发与提成月结");
-        if (mapper.mark(SecurityUtils.getTenantId(),q.getStoreId(),row,SecurityUtils.getUserId(),paid)!=1)
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void mark(MonthCostQuery q, Long id, boolean paid) {
+        Long tenant = lock(q.getStoreId(), q.getPeriod());
+        boolean closed = isClosedForEdit(tenant, q.getStoreId(), q.getPeriod());
+        var row = mapper.rows(tenant, q.getStoreId(), q.getPeriod()).stream()
+                .filter(r -> id.equals(r.getId())).findFirst().orElseThrow(() -> new BizException("未找到该月记录"));
+        if (closed && (row.getStaffId() == null || row.getPaidAt() != null)) {
+            throw new BizException("已关账，请登记差额凭据");
+        }
+        if (paid) {
+            if (row.getStaffId() == null || row.getPending() > 0 || !YearMonth.parse(q.getPeriod()).isBefore(YearMonth.now(ZONE))) {
+                throw new BizException("请在月末后核对实发与提成月结");
+            }
+            payroll(row, List.of());
+            if (row.getNet().signum() < 0) throw new BizException("实发工资不能为负数");
+        }
+        if (mapper.mark(tenant, q.getStoreId(), row, SecurityUtils.getUserId(), paid) != 1) {
             throw new BizException("记录已变更或已发放");
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void adjust(MonthCostQuery q, MonthAdjustmentForm form) {
+        Long tenant = lock(q.getStoreId(), q.getPeriod());
+        boolean closed = isClosedForEdit(tenant, q.getStoreId(), q.getPeriod());
+        var report = calculate(tenant, q, closed);
+        var adjustment = new MonthAdjustmentVO();
+        adjustment.setId(IdUtil.getSnowflakeNextId());
+        adjustment.setKind(form.getKind());
+        adjustment.setAmount(form.getAmount());
+        adjustment.setReason(form.getReason().trim());
+        adjustment.setEvidence(form.getEvidence().trim());
+        adjustment.setCreateBy(SecurityUtils.getUserId());
+        if (report.getRows().stream().anyMatch(r -> adjustment.getEvidence().equals(r.getEvidence()))) {
+            throw new BizException("凭据编号已使用");
+        }
+        if ("EXPENSE".equals(form.getKind())) {
+            if (!closed || form.getCostId() != null || form.getAmount().signum() == 0
+                    || report.getExpenses().add(form.getAmount()).signum() < 0) throw new BizException("请核对关账后费用差额");
+        } else {
+            var row = report.getRows().stream().filter(r -> r.getPaidAt() != null && r.getId().equals(form.getCostId()))
+                    .findFirst().orElseThrow(() -> new BizException("请选择已发放的工资单"));
+            if (row.getNet().add(form.getAmount()).signum() < 0) throw new BizException("补扣后实发工资不能为负数");
+            adjustment.setCostId(row.getId());
+            if ("COMMISSION".equals(form.getKind())) {
+                if (row.getPending() > 0 || !needsVerification(row) || row.getDifference().compareTo(form.getAmount()) != 0) {
+                    throw new BizException("提成差额已变更或尚未月结，请刷新核对");
+                }
+                adjustment.setCommission(row.getCommission());
+                adjustment.setSettlementIds(row.getCurrentSettlementIds());
+            } else if (form.getAmount().signum() == 0 || needsVerification(row)) {
+                throw new BizException("工资补扣不能为零，请先核定提成变动");
+            }
+        }
+        try {
+            mapper.adjust(tenant, q.getStoreId(), q.getPeriod(), adjustment);
+        } catch (DuplicateKeyException e) {
+            throw new BizException("调整凭据编号已使用");
+        }
+    }
+
+    private String encode(MonthReportVO report) {
+        try {
+            return json.writeValueAsString(report);
+        } catch (JsonProcessingException e) {
+            throw new BizException("月报快照生成失败", e);
+        }
+    }
+
+    private boolean matches(Long tenant, MonthCostQuery q, Long id, MonthReportVO current) {
+        return encode(current).equals(mapper.snapshot(tenant, q.getStoreId(), q.getPeriod(), id));
+    }
+
+    @Override
+    public MonthReportVO snapshot(MonthCostQuery q, Long id) {
+        Long tenant = access(q.getStoreId(), q.getPeriod());
+        String value = mapper.snapshot(tenant, q.getStoreId(), q.getPeriod(), id);
+        if (value == null) throw new BizException("关账版本不存在");
+        try {
+            return json.readValue(value, MonthReportVO.class);
+        } catch (JsonProcessingException e) {
+            throw new BizException("月报快照读取失败", e);
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void submit(MonthCostQuery q, String reason) {
+        Long tenant = lock(q.getStoreId(), q.getPeriod());
+        var history = mapper.history(tenant, q.getStoreId(), q.getPeriod());
+        if (submitted(history)) throw new BizException("月报已送审");
+        var last = approved(history);
+        var report = calculate(tenant, q, last.isPresent());
+        if (!report.getBlockers().isEmpty()) throw new BizException(String.join("，", report.getBlockers()));
+        if (last.isPresent() && matches(tenant, q, last.get().getId(), report)) throw new BizException("已关账且无变更");
+        int revision = history.isEmpty() ? 1 : history.get(0).getRevision() + 1;
+        mapper.submit(tenant, q.getStoreId(), q.getPeriod(), IdUtil.getSnowflakeNextId(), revision,
+                encode(report), reason.trim(), SecurityUtils.getUserId());
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void review(MonthCostQuery q, Long id, boolean approve, String reply) {
+        Long tenant = lock(q.getStoreId(), q.getPeriod());
+        var history = mapper.history(tenant, q.getStoreId(), q.getPeriod());
+        if (!submitted(history) || !id.equals(history.get(0).getId())) throw new BizException("请刷新关账状态");
+        if (approve) {
+            var report = calculate(tenant, q, approved(history).isPresent());
+            if (!report.getBlockers().isEmpty() || !matches(tenant, q, id, report)) {
+                throw new BizException("送审后账目已变化，请退回核对后重新送审");
+            }
+        }
+        if (mapper.review(tenant, q.getStoreId(), q.getPeriod(), id, approve ? "APPROVED" : "RETURNED",
+                reply.trim(), SecurityUtils.getUserId()) != 1) throw new BizException("关账状态已变更");
     }
 }

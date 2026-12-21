@@ -58,7 +58,78 @@ public class MonthCostIntegrationTest {
                     form.setDeduction(BigDecimal.ZERO);form.setEmployer(BigDecimal.ZERO);
                     service.add(form);
                     assertEquals(0,service.report(query).getEstimatedProfit().compareTo(new BigDecimal("-5500")));
+                    Long salary = row.getId();
+                    service.submit(query, "已核实本期费用");
+                    Long first = service.report(query).getHistory().get(0).getId();
+                    assertThrows(RuntimeException.class, () -> service.submit(query, "重复送审"));
+                    assertThrows(RuntimeException.class, () -> service.mark(query, service.report(query).getRows().get(0).getId(), false));
+                    service.review(query, first, false, "退回核对");
+                    var change = new MonthAdjustmentForm();
+                    change.setKind("SALARY");
+                    change.setCostId(salary);
+                    change.setEvidence("A1");
+                    change.setAmount(new BigDecimal("50"));
+                    change.setReason("补贴");
+                    service.adjust(query, change);
+                    assertThrows(RuntimeException.class, () -> service.adjust(query, change));
+                    service.submit(query, "补发后复核");
+                    Long version = service.report(query).getHistory().get(0).getId();
+                    service.review(query, version, true, "通过");
+                    assertFalse(service.report(query).isChanged());
+                    assertThrows(RuntimeException.class, () -> service.submit(query, "无变化"));
+                    assertThrows(RuntimeException.class, () -> service.add(form));
+                    assertThrows(RuntimeException.class, () -> service.review(query, version, false, "已审核"));
+                    change.setKind("EXPENSE");
+                    change.setCostId(null);
+                    change.setEvidence("A2");
+                    service.adjust(query, change);
+                    assertTrue(service.report(query).isChanged());
+                    assertEquals(0, service.report(query).getEstimatedProfit().compareTo(new BigDecimal("-5600")));
+                    service.submit(query, "后到费用");
+                    service.review(query, service.report(query).getHistory().get(0).getId(), true, "重述通过");
+                    assertEquals(0, service.snapshot(query, version).getEstimatedProfit().compareTo(new BigDecimal("-5550")));
+                    assertEquals(3, service.report(query).getHistory().size());
+                    db.update("""
+                            INSERT INTO salon_commission_record(id,tenant_id,store_id,staff_id,source_type,source_id,
+                                source_no,staff_role,share,commission_amount,business_date,period,status,direction,settlement_id)
+                            VALUES(10,1,1,5,'SERVICE',10,'S10','MAIN',1,900,now(),?,'SETTLED','ACCRUAL',88)
+                            """, query.getPeriod());
+                    change.setKind("COMMISSION");
+                    change.setCostId(salary);
+                    change.setEvidence("C1");
+                    change.setAmount(BigDecimal.ZERO);
+                    service.adjust(query, change);
+                    assertTrue(service.report(query).getBlockers().isEmpty());
+                    db.update("""
+                            INSERT INTO salon_commission_record(id,tenant_id,store_id,staff_id,source_type,source_id,
+                                source_no,staff_role,share,commission_amount,business_date,period,status,direction,settlement_id)
+                            VALUES(11,1,1,5,'SERVICE',11,'S11','MAIN',1,300,now(),?,'SETTLED','ACCRUAL',89)
+                            """, query.getPeriod());
+                    change.setEvidence("C2");
+                    assertThrows(RuntimeException.class, () -> service.adjust(query, change));
+                    change.setAmount(new BigDecimal("200"));
+                    service.adjust(query, change);
+                    change.setEvidence("C3");
+                    assertThrows(RuntimeException.class, () -> service.adjust(query, change));
+                    db.update("INSERT INTO sys_user(id,tenant_id,username,password) VALUES(6,1,'joining','test')");
+                    db.update("INSERT INTO salon_store_user(id,tenant_id,store_id,user_id) VALUES(2,1,1,6)");
+                    form.setCategory("SALARY");
+                    form.setStaffId(6L);
+                    form.setEvidence("LATE");
+                    assertThrows(RuntimeException.class, () -> service.add(form));
+                    db.update("""
+                            INSERT INTO salon_commission_record(id,tenant_id,store_id,staff_id,source_type,source_id,
+                                source_no,staff_role,share,commission_amount,business_date,period,status,direction,settlement_id)
+                            VALUES(12,1,1,6,'SERVICE',12,'S12','MAIN',1,100,now(),?,'SETTLED','ACCRUAL',90)
+                            """, query.getPeriod());
+                    service.add(form);
+                    var late = service.report(query).getRows().stream()
+                            .filter(r -> Long.valueOf(6L).equals(r.getStaffId())).findFirst().orElseThrow();
+                    service.mark(query, late.getId(), true);
+                    assertTrue(service.report(query).getBlockers().isEmpty());
+                    assertEquals(0, service.snapshot(query, version).getEstimatedProfit().compareTo(new BigDecimal("-5550")));
                     query.setStoreId(2L);
+                    assertThrows(RuntimeException.class, () -> service.snapshot(query, version));
                     assertThrows(RuntimeException.class,()->service.report(query));
                 }
             } finally {

@@ -1,12 +1,12 @@
 import type { FinanceReport, FinanceLedger } from './financeTypes';
 /** CSV 单元格统一引用并防止用户文本触发电子表格公式。 */
-function download(name: string, rows: (string | number | null | undefined)[][]) {
+export function download(name: string, rows: (string | number | null | undefined)[][]) {
   const csv = rows
     .map((row) =>
       row
         .map((v) => {
           const s = String(v ?? '');
-          return '"' + (/^[=+@\-\t\r]/.test(s) ? "'" + s : s).replaceAll('"', '""') + '"';
+          return '"' + (typeof v === 'string' && /^(?:\s*[=+@-]|[\t\r\n])/.test(s) ? "'" + s : s).replaceAll('"', '""') + '"';
         })
         .join(','),
     )

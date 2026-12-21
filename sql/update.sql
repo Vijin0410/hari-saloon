@@ -459,3 +459,80 @@ COMMENT ON COLUMN salon_commission_rule.mode IS '计算模式（PERCENT/FIXED/TI
 COMMENT ON COLUMN salon_commission_rule.tier_threshold IS '单行或单笔提成分档门槛';
 COMMENT ON COLUMN salon_commission_rule.tier_rate IS '超过门槛部分的提成比例';
 COMMIT;
+
+-- 2026-12-21 门店月度关账、重述及差额凭据。依赖工资与成本、菜单290，已有工资不回填，重新登录获取复核权限。
+BEGIN;
+ALTER TABLE salon_month_cost ADD COLUMN IF NOT EXISTS settlement_ids text;
+COMMENT ON COLUMN salon_month_cost.settlement_ids IS '发放时关联的提成结算单号，逗号分隔';
+
+CREATE TABLE IF NOT EXISTS salon_month_close (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    period varchar(7) NOT NULL,
+    revision integer NOT NULL,
+    status varchar(12) NOT NULL CHECK (status IN ('PENDING','APPROVED','RETURNED')),
+    snapshot text NOT NULL,
+    reason varchar(255) NOT NULL,
+    create_by bigint NOT NULL,
+    create_time timestamp NOT NULL DEFAULT now(),
+    reply varchar(255),
+    review_by bigint,
+    review_time timestamp,
+    UNIQUE(tenant_id,store_id,period,revision)
+);
+COMMENT ON TABLE salon_month_close IS '门店月度财务关账及重述版本';
+COMMENT ON COLUMN salon_month_close.id IS '记录ID';
+COMMENT ON COLUMN salon_month_close.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_month_close.store_id IS '门店ID';
+COMMENT ON COLUMN salon_month_close.period IS '归属月份';
+COMMENT ON COLUMN salon_month_close.revision IS '送审版本号';
+COMMENT ON COLUMN salon_month_close.status IS '送审状态';
+COMMENT ON COLUMN salon_month_close.snapshot IS '送审时完整月报快照';
+COMMENT ON COLUMN salon_month_close.reason IS '申请说明';
+COMMENT ON COLUMN salon_month_close.create_by IS '申请人ID';
+COMMENT ON COLUMN salon_month_close.create_time IS '申请时间';
+COMMENT ON COLUMN salon_month_close.reply IS '复核意见';
+COMMENT ON COLUMN salon_month_close.review_by IS '复核人ID';
+COMMENT ON COLUMN salon_month_close.review_time IS '复核时间';
+
+CREATE UNIQUE INDEX IF NOT EXISTS uk_month_review ON salon_month_close(tenant_id,store_id,period) WHERE status='PENDING';
+
+CREATE TABLE IF NOT EXISTS salon_month_adjustment (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    store_id bigint NOT NULL,
+    period varchar(7) NOT NULL,
+    cost_id bigint,
+    kind varchar(12) NOT NULL CHECK (kind IN ('SALARY','COMMISSION','EXPENSE')),
+    amount numeric(14,2) NOT NULL,
+    commission numeric(14,2),
+    settlement_ids text,
+    evidence varchar(100) NOT NULL,
+    reason varchar(255) NOT NULL,
+    create_by bigint NOT NULL,
+    create_time timestamp NOT NULL DEFAULT now(),
+    UNIQUE(tenant_id,store_id,period,evidence)
+);
+COMMENT ON TABLE salon_month_adjustment IS '月度工资差额和关账后费用调整凭据';
+COMMENT ON COLUMN salon_month_adjustment.id IS '记录ID';
+COMMENT ON COLUMN salon_month_adjustment.tenant_id IS '租户ID';
+COMMENT ON COLUMN salon_month_adjustment.store_id IS '门店ID';
+COMMENT ON COLUMN salon_month_adjustment.period IS '归属月份';
+COMMENT ON COLUMN salon_month_adjustment.cost_id IS '原工资单ID，费用调整为空';
+COMMENT ON COLUMN salon_month_adjustment.kind IS '工资补扣、提成差额或费用更正';
+COMMENT ON COLUMN salon_month_adjustment.amount IS '本次有符号调整金额';
+COMMENT ON COLUMN salon_month_adjustment.commission IS '本次核定提成总额';
+COMMENT ON COLUMN salon_month_adjustment.settlement_ids IS '本次提成结算单号，逗号分隔';
+COMMENT ON COLUMN salon_month_adjustment.evidence IS '调整凭据编号';
+COMMENT ON COLUMN salon_month_adjustment.reason IS '申请说明';
+COMMENT ON COLUMN salon_month_adjustment.create_by IS '申请人ID';
+COMMENT ON COLUMN salon_month_adjustment.create_time IS '申请时间';
+
+INSERT INTO sys_menu(id,parent_id,name,type,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT 293,290,'monthCostReview',4,'0,210,290','{"title":"复核月度关账"}','biz:cost:review',1,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id=293 AND perm='biz:cost:review' AND deleted=0);
+INSERT INTO sys_role_menu(role_id,menu_id,type)
+SELECT r.id,293,1 FROM sys_role r WHERE r.deleted=0 AND ((r.code='ROOT' AND r.tenant_id=1) OR r.code='TENANT_ADMIN')
+ON CONFLICT (role_id,menu_id,type) DO NOTHING;
+COMMIT;

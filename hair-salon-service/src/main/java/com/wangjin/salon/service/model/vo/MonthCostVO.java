@@ -41,4 +41,14 @@ public class MonthCostVO {
     private Long pending;
     @Schema(description = "发放登记时间")
     private LocalDateTime paidAt;
+    @Schema(description = "关联提成结算单号")
+    private String settlementIds;
+    @Schema(description = "最新提成结算单号")
+    private String currentSettlementIds;
+    @Schema(description = "累计工资补扣")
+    private BigDecimal adjustment;
+    @Schema(description = "保底后待处理提成差额")
+    private BigDecimal difference;
+    @Schema(description = "最近核定的提成总额")
+    private BigDecimal verifiedCommission;
 }

@@ -23,4 +23,14 @@ public class MonthReportVO {
     private BigDecimal estimatedProfit;
     @Schema(description = "未登记工资的员工数")
     private Long missing;
+    @Schema(description = "财务明细指纹")
+    private String fingerprint;
+    @Schema(description = "调整记录")
+    private List<MonthAdjustmentVO> adjustments;
+    @Schema(description = "关账前待处理事项")
+    private List<String> blockers;
+    @Schema(description = "关账送审历史")
+    private List<MonthCloseVO> history;
+    @Schema(description = "与最近通过的版本存在差异")
+    private boolean changed;
 }

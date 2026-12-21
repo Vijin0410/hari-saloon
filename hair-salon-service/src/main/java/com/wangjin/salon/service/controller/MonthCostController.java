@@ -2,6 +2,8 @@ package com.wangjin.salon.service.controller;
 
 import com.wangjin.common.result.Result;
 import com.wangjin.salon.service.model.form.MonthCostForm;
+import com.wangjin.salon.service.model.form.MonthActionForm;
+import com.wangjin.salon.service.model.form.MonthAdjustmentForm;
 import com.wangjin.salon.service.model.query.MonthCostQuery;
 import com.wangjin.salon.service.model.vo.MonthReportVO;
 import com.wangjin.salon.service.service.MonthCostService;
@@ -48,5 +50,48 @@ public class MonthCostController {
     public Result<Void> cancel(@PathVariable Long id,@Valid MonthCostQuery query) {
         service.mark(query,id,false);
         return Result.judge(true);
+    }
+
+    @PostMapping("/close/submit")
+    @Operation(summary = "送审关账或重述月报")
+    @PreAuthorize("hasAuthority('biz:cost:manage')")
+    public Result<Void> submit(@Valid MonthCostQuery query,
+                             @Valid @RequestBody MonthActionForm form) {
+        service.submit(query, form.getReason());
+        return Result.judge(true);
+    }
+
+    @PostMapping("/close/{id}/approve")
+    @Operation(summary = "复核通过并关账")
+    @PreAuthorize("hasAuthority('biz:cost:review')")
+    public Result<Void> approve(@PathVariable Long id, @Valid MonthCostQuery query,
+                             @Valid @RequestBody MonthActionForm form) {
+        service.review(query, id, true, form.getReason());
+        return Result.judge(true);
+    }
+
+    @PostMapping("/close/{id}/return")
+    @Operation(summary = "退回月报")
+    @PreAuthorize("hasAuthority('biz:cost:review')")
+    public Result<Void> returnReport(@PathVariable Long id, @Valid MonthCostQuery query,
+                             @Valid @RequestBody MonthActionForm form) {
+        service.review(query, id, false, form.getReason());
+        return Result.judge(true);
+    }
+
+    @PostMapping("/adjustments/add")
+    @Operation(summary = "登记已发工资或关账后费用差额")
+    @PreAuthorize("hasAuthority('biz:cost:manage')")
+    public Result<Void> adjust(@Valid MonthCostQuery query,
+                             @Valid @RequestBody MonthAdjustmentForm form) {
+        service.adjust(query, form);
+        return Result.judge(true);
+    }
+
+    @GetMapping("/close/{id}/detail")
+    @Operation(summary = "查看送审时的月报快照")
+    @PreAuthorize("hasAuthority('biz:cost:list')")
+    public Result<MonthReportVO> detail(@PathVariable Long id, @Valid MonthCostQuery query) {
+        return Result.success(service.snapshot(query, id));
     }
 }

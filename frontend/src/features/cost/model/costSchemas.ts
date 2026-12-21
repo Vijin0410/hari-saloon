@@ -39,6 +39,11 @@ export interface Cost {
   commission: number;
   paidAt?: string;
   paidCommission?: number;
+  verifiedCommission?: number;
+  difference: number;
+  adjustment: number;
+  settlementIds?: string;
+  currentSettlementIds?: string;
 }
 export interface Report {
   revenue: number;
@@ -48,4 +53,47 @@ export interface Report {
   estimatedProfit: number;
   missing: number;
   rows: Cost[];
+  adjustments: Adjustment[];
+  history: CloseVersion[];
+  blockers: string[];
+  changed: boolean;
 }
+
+export interface CloseVersion {
+  id: string;
+  revision: number;
+  status: 'PENDING' | 'APPROVED' | 'RETURNED';
+  profit: number;
+  reason: string;
+  createBy: string;
+  createTime: string;
+  reply?: string;
+  reviewBy?: string;
+  reviewTime?: string;
+}
+export const adjustments = { SALARY: '工资补扣', COMMISSION: '提成差额', EXPENSE: '费用更正' };
+export type AdjustmentKind = keyof typeof adjustments;
+export interface Adjustment {
+  id: string;
+  costId?: string;
+  amount: number;
+  kind: AdjustmentKind;
+  reason: string;
+  evidence: string;
+  settlementIds?: string;
+  createTime: string;
+}
+export const reasonSchema = z.object({
+  reason: z.string().trim().min(1, '请填写说明').max(255, '说明不能超过255字'),
+});
+export const adjustmentSchema = reasonSchema
+  .extend({
+    evidence: z.string().trim().min(1, '请填写凭据编号').max(100, '凭据编号不能超过100字'),
+    amount: z.string().regex(/^-?\d{1,9}(\.\d{1,2})?$/, '金额最多九位整数、两位小数'),
+    kind: z.enum(['SALARY', 'COMMISSION', 'EXPENSE']),
+  })
+  .refine((v) => v.kind === 'COMMISSION' || Number(v.amount) !== 0, {
+    path: ['amount'],
+    message: '调整金额不能为零',
+  });
+export type AdjustmentValues = z.infer<typeof adjustmentSchema>;

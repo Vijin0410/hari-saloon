@@ -5,7 +5,8 @@
     <select id="rows" resultType="com.wangjin.salon.service.model.vo.MonthCostVO">
         WITH commissions AS (
           SELECT tenant_id,staff_id,SUM(commission_amount) commission,
-                 count(*) FILTER (WHERE settlement_id IS NULL OR status!='SETTLED') pending
+                 string_agg(DISTINCT settlement_id::text, ',' ORDER BY settlement_id::text) settlement_ids,
+                 count(*) FILTER (WHERE settlement_id IS NULL OR status!='SETTLED' OR commission_amount IS NULL) pending
           FROM salon_commission_record WHERE tenant_id=#{t} AND store_id=#{store} AND period=#{period} AND deleted=0 GROUP BY tenant_id,staff_id
         ), roster AS (
           SELECT tenant_id,user_id staff_id FROM salon_store_user WHERE tenant_id=#{t} AND store_id=#{store} AND deleted=0
@@ -14,14 +15,14 @@
         )
         SELECT c.id,r.staff_id,coalesce(u.nickname,u.username,'待补归属') staff_name,'SALARY' category,c.evidence,
                c.amount,c.guarantee,c.bonus,c.deduction,c.employer,c.paid_at,c.paid_commission,
-               coalesce(p.commission,0) commission,coalesce(p.pending,0) pending
+               coalesce(p.commission,0) commission,coalesce(p.pending,0) pending,c.settlement_ids,p.settlement_ids current_settlement_ids
         FROM roster r LEFT JOIN sys_user u ON u.tenant_id=r.tenant_id AND u.id=r.staff_id
         LEFT JOIN commissions p ON p.tenant_id=r.tenant_id AND p.staff_id IS NOT DISTINCT FROM r.staff_id
         LEFT JOIN salon_month_cost c ON c.tenant_id=r.tenant_id AND c.store_id=#{store} AND c.period=#{period} AND c.staff_id=r.staff_id AND c.void_at IS NULL
         UNION ALL
-        SELECT id,NULL,NULL,category,evidence,amount,guarantee,bonus,deduction,employer,NULL,NULL,0,0
+        SELECT id,NULL,NULL,category,evidence,amount,guarantee,bonus,deduction,employer,NULL,NULL,0,0,NULL,NULL
         FROM salon_month_cost WHERE tenant_id=#{t} AND store_id=#{store} AND period=#{period} AND void_at IS NULL AND staff_id IS NULL
-        ORDER BY category,staff_name,id
+        ORDER BY category,staff_id,id
     </select>
     <insert id="add">
         INSERT INTO salon_month_cost(id,tenant_id,store_id,period,staff_id,category,evidence,amount,guarantee,bonus,deduction,employer,create_by)
@@ -29,8 +30,35 @@
     </insert>
     <update id="mark">
         UPDATE salon_month_cost SET
-        <choose><when test="paid">paid_at=now(),paid_by=#{user},paid_commission=#{r.commission}</when>
+        <choose><when test="paid">paid_at=now(),paid_by=#{user},paid_commission=#{r.commission},settlement_ids=#{r.currentSettlementIds}</when>
         <otherwise>void_at=now(),void_by=#{user}</otherwise></choose>
         WHERE tenant_id=#{t} AND store_id=#{store} AND id=#{r.id} AND paid_at IS NULL AND void_at IS NULL
     </update>
+    <sql id="scope">tenant_id=#{t} AND store_id=#{store} AND period=#{period}</sql>
+    <select id="history" resultType="com.wangjin.salon.service.model.vo.MonthCloseVO">
+        SELECT id,revision,status,reason,create_by,create_time,review_by,review_time,reply,
+               (snapshot::jsonb->>'estimatedProfit')::numeric profit
+        FROM salon_month_close WHERE <include refid="scope"/> ORDER BY revision DESC
+    </select>
+    <select id="snapshot" resultType="string">
+        SELECT snapshot FROM salon_month_close WHERE <include refid="scope"/> AND id=#{id}
+    </select>
+    <insert id="submit">
+        INSERT INTO salon_month_close(id,tenant_id,store_id,period,revision,status,snapshot,reason,create_by)
+        VALUES(#{id},#{t},#{store},#{period},#{revision},'PENDING',#{snapshot},#{reason},#{user})
+    </insert>
+    <update id="review">
+        UPDATE salon_month_close SET status=#{status},reply=#{reply},review_by=#{user},review_time=now()
+        WHERE <include refid="scope"/> AND id=#{id} AND status='PENDING'
+    </update>
+    <select id="adjustments" resultType="com.wangjin.salon.service.model.vo.MonthAdjustmentVO">
+        SELECT id,cost_id,kind,evidence,amount,commission,settlement_ids,reason,create_by,create_time
+        FROM salon_month_adjustment WHERE <include refid="scope"/> ORDER BY create_time,id
+    </select>
+    <insert id="adjust">
+        INSERT INTO salon_month_adjustment(id,tenant_id,store_id,period,cost_id,kind,evidence,amount,
+            commission,settlement_ids,reason,create_by)
+        VALUES(#{row.id},#{t},#{store},#{period},#{row.costId},#{row.kind},#{row.evidence},#{row.amount},
+            #{row.commission},#{row.settlementIds},#{row.reason},#{row.createBy})
+    </insert>
 </mapper>

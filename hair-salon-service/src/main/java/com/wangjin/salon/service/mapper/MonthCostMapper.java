@@ -2,15 +2,27 @@ package com.wangjin.salon.service.mapper;
 
 import com.baomidou.mybatisplus.annotation.InterceptorIgnore;
 import com.wangjin.salon.service.model.form.MonthCostForm;
-import com.wangjin.salon.service.model.vo.MonthCostVO;
+import com.wangjin.salon.service.model.vo.*;
 import org.apache.ibatis.annotations.*;
 
 import java.util.List;
 
 @Mapper
+@InterceptorIgnore(tenantLine = "true")
 public interface MonthCostMapper {
-    @InterceptorIgnore(tenantLine="true")
+    // PostgreSQL 事务锁将同门店、同月份的凭据、工资和关账操作串行化。
+    @Select("SELECT pg_advisory_xact_lock(hashtextextended(concat_ws('/', 'month-cost', #{t}::text, #{store}::text, #{period}::text), 0))::text")
+    String lock(@Param("t") Long tenant, @Param("store") Long store, @Param("period") String period);
+
     List<MonthCostVO> rows(@Param("t") Long tenant,@Param("store") Long store,@Param("period") String period);
     void add(@Param("t") Long tenant,@Param("id") Long id,@Param("r") MonthCostForm form,@Param("user") Long user);
     int mark(@Param("t") Long tenant,@Param("store") Long store,@Param("r") MonthCostVO row,@Param("user") Long user,@Param("paid") boolean paid);
+
+    List<MonthCloseVO> history(Long t, Long store, String period);
+    String snapshot(Long t, Long store, String period, Long id);
+    void submit(Long t, Long store, String period, Long id, int revision, String snapshot, String reason, Long user);
+    int review(Long t, Long store, String period, Long id, String status, String reply, Long user);
+
+    List<MonthAdjustmentVO> adjustments(Long t, Long store, String period);
+    void adjust(Long t, Long store, String period, MonthAdjustmentVO row);
 }

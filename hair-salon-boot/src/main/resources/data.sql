@@ -717,6 +717,10 @@ SELECT v.*,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
 ) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id AND m.name=v.name AND m.deleted=0);
 
+INSERT INTO sys_menu(id,parent_id,name,type,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT 293,290,'monthCostReview',4,'0,210,290','{"title":"复核月度关账"}','biz:cost:review',1,0,CURRENT_TIMESTAMP,0
+WHERE NOT EXISTS (SELECT 1 FROM sys_menu WHERE id=293 AND perm='biz:cost:review' AND deleted=0);
+
 -- @preset-role-menus-begin
 -- 由 scripts/sync_init_data.py 按 PresetRoleMenus 生成；所有菜单插入完成后才授权。
 -- 只补充缺失授权，不覆盖已有角色的人工配置；新建租户由相同 Java 模板初始化。

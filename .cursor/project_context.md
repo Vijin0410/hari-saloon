@@ -2,6 +2,8 @@
 
 ## 最近更新（2026-12-21）
 
+- 门店月报 `/api/v1/month-cost` 下新增 POST /close/submit、/adjustments/add（biz:cost:manage），/close/{id}/approve、/close/{id}/return（biz:cost:review，菜单 293），GET /close/{id}/detail（biz:cost:list）。均按 storeId、period 限制，FinanceService.summary 复用财务汇总。
+
 - GET `/api/v1/commissions/report` 和 `/api/v1/my-work/report` 增加 visits、averageTicket，分别按原计提分摊面额与本人参与项目计算。
 
 - 提成规则 TIERED 使用 tierThreshold、rate、tierRate。POST `/api/v1/commissions/{id}/resolve` 复用 `biz:commission:settle`，补录缺失归属或金额，需填写依据，已有关联反向行时拒绝。

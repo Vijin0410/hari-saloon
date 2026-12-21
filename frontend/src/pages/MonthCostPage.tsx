@@ -1,3 +1,5 @@
+import { MonthReview } from '@/features/cost/ui/MonthReview';
+import { AdjustmentDialog } from '@/features/cost/ui/MonthDialogs';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -30,6 +32,9 @@ export function MonthCostPage() {
   const [error, setError] = useState('');
   const [version, refresh] = useState(0);
   const [edit, setEdit] = useState<{ row?: Cost }>();
+  const [adjustment, setAdjustment] = useState<{ row?: Cost }>();
+  const closed = data?.history.some((h) => h.status === 'APPROVED');
+  const pending = data?.history[0]?.status === 'PENDING';
   const [target, setTarget] = useState<{ id: string; action: 'paid' | 'void'; label: string }>();
   const [busy, setBusy] = useState(false);
   const can = useAuthStore((s) => s.hasPermission('biz:cost:manage'));
@@ -76,7 +81,22 @@ export function MonthCostPage() {
   }
   function actions(row: Cost) {
     const id = row.id;
-    if (!can || row.paidAt) return '暂无';
+    if (!can || pending) return '暂无';
+    if (row.paidAt) {
+      const verify = Number(row.verifiedCommission) !== Number(row.commission);
+      return (
+        <Button
+          size="sm"
+          variant="secondary"
+          disabled={verify && Number(row.pending) > 0}
+          onClick={() => setAdjustment({ row })}
+        >
+          {verify ? '核定差额' : '登记补扣'}
+        </Button>
+      );
+    }
+    if (closed && row.category !== 'SALARY') return '已关账';
+    if (closed && !id && !row.currentSettlementIds) return '待提成月结';
     if (!id)
       return row.staffId ? (
         <Button size="sm" variant="soft" onClick={() => setEdit({ row })}>
@@ -116,7 +136,10 @@ export function MonthCostPage() {
             按归属月核算 · 本月收入截至今天
           </p>
         </div>
-        {can && (
+        {can && !pending && closed && (
+          <Button onClick={() => setAdjustment({})}>登记费用差额</Button>
+        )}
+        {can && !pending && !closed && (
           <Button disabled={!data} onClick={() => setEdit({})}>
             登记费用
           </Button>
@@ -185,7 +208,21 @@ export function MonthCostPage() {
               tone="accent"
             />
           </div>
-          <Card title="员工工资" extra={<Badge tone="warning">未月结提成暂估</Badge>}>
+          <MonthReview
+            store={store}
+            period={period}
+            data={data}
+            reload={reload}
+            name={(stores.find((s) => String(s.value) === store)?.label ?? store) + '-' + period}
+          />
+          <Card
+            title="员工工资"
+            extra={
+              data.rows.some((r) => Number(r.pending) > 0) && (
+                <Badge tone="warning">未月结提成暂估</Badge>
+              )
+            }
+          >
             <Table<Cost>
               data={data.rows.filter((r) => r.category === 'SALARY')}
               rowKey={(r) => r.staffId ?? 'missing'}
@@ -207,12 +244,15 @@ export function MonthCostPage() {
                   title: '提成',
                   render: (r) => (
                     <>
-                      {money(r.paidCommission ?? r.commission)}
+                      {money(r.verifiedCommission ?? r.commission)}
+                      {r.settlementIds && (
+                        <div className="text-xs text-zinc-500">月结单 {r.settlementIds}</div>
+                      )}
                       <div>
                         {Number(r.pending) > 0
                           ? r.pending + ' 条未月结'
-                          : r.paidAt && Number(r.commission) !== Number(r.paidCommission)
-                            ? '后续变更待核对'
+                          : r.paidAt && Number(r.commission) !== Number(r.verifiedCommission)
+                            ? '应补扣 ' + money(r.difference)
                             : ''}
                       </div>
                     </>
@@ -226,7 +266,11 @@ export function MonthCostPage() {
                   title: '应发 / 雇主额外成本',
                   render: (r) => (r.id ? money(r.gross) + ' / ' + money(r.employer) : '暂无'),
                 },
-                { title: '实发', render: (r) => (r.id ? <strong>{money(r.net)}</strong> : '暂无') },
+                { title: '后续补扣', render: (r) => (r.paidAt ? money(r.adjustment) : '暂无') },
+                {
+                  title: '含补扣实发',
+                  render: (r) => (r.id ? <strong>{money(r.net)}</strong> : '暂无'),
+                },
                 {
                   title: '状态',
                   render: (r) => (r.paidAt ? '已登记发放' : r.id ? '待发放' : '待登记'),
@@ -254,6 +298,18 @@ export function MonthCostPage() {
             </p>
           </Card>
         </>
+      )}
+      {adjustment && (
+        <AdjustmentDialog
+          store={store}
+          period={period}
+          row={adjustment.row}
+          close={() => setAdjustment(undefined)}
+          saved={() => {
+            setAdjustment(undefined);
+            reload();
+          }}
+        />
       )}
       {edit && (
         <CostForm
@@ -315,7 +371,7 @@ function CostForm({
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<import("zod").infer<typeof costSchema>>({
+  } = useForm<import('zod').infer<typeof costSchema>>({
     resolver: zodResolver(costSchema),
     defaultValues: {
       category: row ? 'SALARY' : 'RENT',

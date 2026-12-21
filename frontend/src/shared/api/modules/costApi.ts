@@ -1,5 +1,5 @@
 import { get, post } from '@/shared/api/client';
-import type { Report } from '@/features/cost/model/costSchemas';
+import type { Report, AdjustmentValues } from '@/features/cost/model/costSchemas';
 const base = '/v1/month-cost/';
 export const costApi = {
   report: (storeId: string, period: string) =>
@@ -8,4 +8,17 @@ export const costApi = {
     post<void>(base + 'add', { storeId, period, ...data }),
   mark: (storeId: string, period: string, id: string, action: 'paid' | 'void') =>
     post<void>(base + id + '/' + action, undefined, { params: { storeId, period } }),
+  snapshot: (storeId: string, period: string, id: string) =>
+    get<Report>(base + 'close/' + id + '/detail', { params: { storeId, period } }),
+  submit: (storeId: string, period: string, reason: string) =>
+    post<void>(base + 'close/submit', { reason }, { params: { storeId, period } }),
+  review: (
+    storeId: string,
+    period: string,
+    id: string,
+    action: 'approve' | 'return',
+    reason: string,
+  ) => post<void>(base + 'close/' + id + '/' + action, { reason }, { params: { storeId, period } }),
+  adjust: (storeId: string, period: string, values: AdjustmentValues, costId?: string) =>
+    post<void>(base + 'adjustments/add', { ...values, costId }, { params: { storeId, period } }),
 };

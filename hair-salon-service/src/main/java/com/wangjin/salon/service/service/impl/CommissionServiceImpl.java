@@ -36,6 +36,7 @@ public class CommissionServiceImpl implements CommissionService {
     private final SalonStorePermissionService storePermission;
     private final SalonRechargeActivityMapper activityMapper;
     private final SysUserMapper userMapper;
+    private final OrderStaffMapper staffMapper;
     private final CommissionConverter converter;
 
     @Override @Transactional(rollbackFor = Exception.class)
@@ -46,6 +47,14 @@ public class CommissionServiceImpl implements CommissionService {
         if (form.getEndDate() != null && form.getEndDate().isBefore(form.getStartDate())) throw new BizException("失效日期不能早于生效日期");
         if ("PERCENT".equals(form.getMode()) && (form.getRate() == null || form.getFixedAmount() != null)) throw new BizException("百分比模式必须仅填写比例");
         if ("FIXED".equals(form.getMode()) && (form.getFixedAmount() == null || form.getRate() != null)) throw new BizException("固定金额模式必须仅填写金额");
+        if ("TIERED".equals(form.getMode())) {
+            if (form.getTierThreshold() == null || form.getTierThreshold().signum() <= 0 || form.getTierRate() == null
+                    || form.getRate() == null || form.getFixedAmount() != null) {
+                throw new BizException("请填写阶梯门槛、基础比例和超额比例");
+            }
+        } else if (form.getTierThreshold() != null || form.getTierRate() != null) {
+            throw new BizException("仅阶梯模式可填写门槛和超额比例");
+        }
         SalonCommissionRule rule = converter.form2Entity(form);
         rule.setVersionNo(1); rule.setStatus("DRAFT"); ruleMapper.insert(rule); return rule.getId();
     }
@@ -147,7 +156,14 @@ public class CommissionServiceImpl implements CommissionService {
 
     /** 确定性分币：一行一个提成池，再按主助份额分配。 */
     public static BigDecimal calculate(SalonCommissionRule rule, BigDecimal basis, Integer quantity, BigDecimal share) {
-        BigDecimal pool = "FIXED".equals(rule.getMode()) ? rule.getFixedAmount().multiply(BigDecimal.valueOf(quantity == null ? 1 : quantity)) : basis.multiply(rule.getRate());
+        BigDecimal pool = switch (rule.getMode()) {
+            case "FIXED" -> rule.getFixedAmount().multiply(BigDecimal.valueOf(quantity == null ? 1 : quantity));
+            case "TIERED" -> {
+                BigDecimal first = basis.min(rule.getTierThreshold());
+                yield first.multiply(rule.getRate()).add(basis.subtract(first).multiply(rule.getTierRate()));
+            }
+            default -> basis.multiply(rule.getRate());
+        };
         return pool.multiply(share).setScale(2, RoundingMode.HALF_UP);
     }
 
@@ -401,6 +417,53 @@ public class CommissionServiceImpl implements CommissionService {
         var rows = recordMapper.records(new CommissionQuery(), storePermission.currentScope(), reportSelf(), 0, 1, id);
         if (rows.isEmpty()) throw new BizException("提成记录不存在或无权限查看");
         return rows.get(0);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void resolve(Long id, CommissionResolveForm form) {
+        var source = recordMapper.selectById(id);
+        if (source == null) throw new BizException("提成记录不存在");
+        storePermission.assertStoreAccessible(source.getStoreId(), "无权限核定该门店提成");
+        // 与退款、人员更正保持相同的锁顺序，防止核定期间产生新的反向行。
+        if ("RECHARGE".equals(source.getSourceType())) {
+            var recharge = rechargeOrderMapper.selectOne(Wrappers.<SalonRechargeOrder>lambdaQuery()
+                    .eq(SalonRechargeOrder::getId, source.getSourceId()).last("FOR UPDATE"));
+            if (recharge == null) throw new BizException("原充值单不存在");
+        } else {
+            var order = orderMapper.selectOne(Wrappers.<SalonOrder>lambdaQuery()
+                    .eq(SalonOrder::getId, source.getSourceId()).last("FOR UPDATE"));
+            if (order == null) throw new BizException("原消费订单不存在");
+        }
+        var row = recordMapper.selectOne(Wrappers.<SalonCommissionRecord>lambdaQuery()
+                .eq(SalonCommissionRecord::getId, id).last("FOR UPDATE"));
+        if (row == null || !"ACCRUAL".equals(row.getDirection()) || row.getSettlementId() != null
+                || !Set.of("NEEDS_RULE", "NEEDS_STAFF").contains(row.getStatus())) {
+            throw new BizException("仅可补录缺规则或缺人员的原始计提");
+        }
+        if (recordMapper.selectCount(Wrappers.<SalonCommissionRecord>lambdaQuery()
+                .eq(SalonCommissionRecord::getOriginalRecordId, id)) > 0) {
+            throw new BizException("已有退款或更正，请按原单整组复核");
+        }
+        if (row.getRuleSnapshot() != null && "NET".equals(JSONUtil.parseObj(row.getRuleSnapshot()).getStr("basis"))) {
+            throw new BizException("净值待确认的提成不可人工定价");
+        }
+        if (row.getCommissionAmount() != null && row.getCommissionAmount().compareTo(form.getAmount()) != 0) {
+            throw new BizException("已有提成金额不能改写");
+        }
+        if (row.getStaffId() == null) {
+            var staff = staffMapper.listOptions(SecurityUtils.getTenantId(), row.getStoreId()).stream()
+                    .filter(s -> form.getStaffId().equals(s.getId())).findFirst()
+                    .orElseThrow(() -> new BizException("请选择本店有效员工"));
+            row.setStaffId(staff.getId());
+            row.setStaffName(staff.getName());
+        } else if (!row.getStaffId().equals(form.getStaffId())) {
+            throw new BizException("已有归属不能改写");
+        }
+        row.setReason("人工核定 " + row.getStatus() + " · " + SecurityUtils.getUserId() + " · " + form.getReason().trim());
+        row.setCommissionAmount(form.getAmount());
+        row.setStatus("PENDING");
+        recordMapper.updateById(row);
     }
 
     @Override @Transactional(rollbackFor = Exception.class)

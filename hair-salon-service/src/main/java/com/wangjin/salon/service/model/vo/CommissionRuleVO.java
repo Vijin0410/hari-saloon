@@ -22,4 +22,8 @@ public class CommissionRuleVO {
     @Schema(description = "失效日期") private LocalDate endDate;
     @Schema(description = "发布状态") private String status;
     @Schema(description = "版本号") private Integer versionNo;
+    @Schema(description = "单行或单笔提成分档门槛")
+    private BigDecimal tierThreshold;
+    @Schema(description = "超过门槛部分的提成比例")
+    private BigDecimal tierRate;
 }

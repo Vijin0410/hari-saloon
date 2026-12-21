@@ -10,6 +10,8 @@ export interface CommissionRule {
   itemId?: EntityId;
   rate?: number;
   fixedAmount?: number;
+  tierRate?: number;
+  tierThreshold?: number;
   assistantShare: number;
   refundClawback: number;
   startDate: string;
@@ -25,6 +27,8 @@ export interface CommissionRulePayload {
   basis: string;
   rate?: number;
   fixedAmount?: number;
+  tierRate?: number;
+  tierThreshold?: number;
   assistantShare: number;
   refundClawback: number;
   startDate: string;

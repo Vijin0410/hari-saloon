@@ -310,6 +310,49 @@ public class CommissionIntegrationTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM salon_commission_record WHERE direction='REFUND' AND commission_amount=0 AND face_amount=-500 AND labor_basis=-500 AND original_record_id=?", Integer.class, originalId).intValue());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM salon_commission_record WHERE id=? AND status='SETTLED' AND commission_amount=30 AND settlement_id IS NOT NULL", Integer.class, originalId).intValue());
     }
+    @Test public void manualPricingProtectsExistingOwnersAndRefunds() {
+        order(100, 1, "100", null);
+        service.accrueOrder(100L);
+        var input = new CommissionResolveForm();
+        input.setAmount(new BigDecimal("25"));
+        input.setReason("核对原工单");
+        input.setStaffId(6L);
+        Long id = report().getRecords().get(0).getId();
+        assertThrows(RuntimeException.class, () -> service.resolve(id, input));
+        input.setStaffId(5L);
+        service.resolve(id, input);
+        assertEquals("PENDING", service.detail(id).getStatus());
+        assertThrows(RuntimeException.class, () -> service.resolve(id, input));
+        service.confirm(id);
+        refund(200,100,"50");
+        amount("12.50", report().getCommissionAmount());
+        order(101, 1, "70", null);
+        jdbc.update("UPDATE salon_order_item SET staff_id=NULL WHERE order_id=101");
+        service.accrueOrder(101L);
+        Long other = report().getRecords().stream().filter(r -> r.getSourceId()==101L).findFirst().orElseThrow().getId();
+        input.setStaffId(7L);
+        assertThrows(RuntimeException.class, () -> service.resolve(other, input));
+        input.setStaffId(5L);
+        service.resolve(other, input);
+        assertEquals(Long.valueOf(5L),service.detail(other).getStaffId());
+    }
+
+    @Test public void tieredPoolSplitsAfterPricingAndCountsOrdersOnce() {
+        var tier = rule("SERVICE", "PERCENT", "0.1", "0.25");
+        tier.setMode("TIERED");
+        assertThrows(RuntimeException.class, () -> service.createRule(tier));
+        tier.setTierThreshold(new BigDecimal("100"));
+        tier.setTierRate(new BigDecimal("0.2"));
+        publish(tier);
+        order(100, 1, "150", 6L);
+        jdbc.update("INSERT INTO salon_order_item(id,tenant_id,order_id,item_type,item_id,item_name,price,unit_price,quantity,subtotal,staff_id) VALUES(1101,1,100,1,2,'洗发',50,50,1,50,5)");
+        service.accrueOrder(100L);
+        var result = report();
+        amount("25", result.getCommissionAmount());
+        refund(300, 100, "150");
+        amount("0", report().getCommissionAmount());
+    }
+
     @Test public void reportAggregatesFullScopeWhilePagingAndPreservesUnknownAmounts() {
         publish(rule("SERVICE", "PERCENT", "0.2", "0"));
         publish(rule("GOODS", "FIXED", "8", "0"));

@@ -47,7 +47,7 @@ export function commissionCsv(records: CommissionRecord[]): string {
       r.netBasis ?? '待确认',
       r.share,
       r.commissionAmount ?? '待确认',
-      r.ruleVersion ?? '待配置',
+      r.ruleVersion ?? (r.reason?.startsWith('人工核定') ? '人工核定' : '待配置'),
       r.direction,
       STATUS[r.status] ?? r.status,
     ]),

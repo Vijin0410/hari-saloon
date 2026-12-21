@@ -57,6 +57,9 @@ function exportRecords(records: CommissionRecord[], filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
+function filterDecimal(event: React.FormEvent<HTMLInputElement>) {
+  event.currentTarget.value = event.currentTarget.value.replace(/[^0-9.]/g, '');
+}
 export function CommissionWorkspace() {
   const hasPermission = useAuthStore((state) => state.hasPermission);
   const [stores, setStores] = useState<{ value: string; label: string }[]>([]);
@@ -184,7 +187,10 @@ export function CommissionWorkspace() {
         sourceType: values.sourceType,
         mode: values.mode,
         basis: values.basis,
-        rate: values.mode === 'PERCENT' ? Number(values.value) / 100 : undefined,
+        rate: values.mode !== 'FIXED' ? Number((Number(values.value) / 100).toFixed(4)) : undefined,
+        tierThreshold: values.mode === 'TIERED' ? Number(values.tierThreshold) : undefined,
+        tierRate:
+          values.mode === 'TIERED' ? Number((Number(values.tierRate) / 100).toFixed(4)) : undefined,
         fixedAmount: values.mode === 'FIXED' ? Number(values.value) : undefined,
         assistantShare: Number(values.assistantShare) / 100,
         refundClawback: values.refundClawback,
@@ -226,7 +232,9 @@ export function CommissionWorkspace() {
       render: (r) => (
         <div>
           {SOURCE[r.sourceType]}
-          <div className="text-xs text-zinc-500"><TradeNo no={r.sourceNo} /></div>
+          <div className="text-xs text-zinc-500">
+            <TradeNo no={r.sourceNo} />
+          </div>
         </div>
       ),
     },
@@ -429,7 +437,14 @@ export function CommissionWorkspace() {
           <Pagination pageNum={pageNum} pageSize={20} total={report.total} onChange={setPageNum} />
         ) : null}
       </Card>
-      <CommissionDetailDrawer id={detailId} onClose={() => setDetailId(null)} />
+      <CommissionDetailDrawer
+        onResolved={() => {
+          setDetailId(null);
+          void load();
+        }}
+        id={detailId}
+        onClose={() => setDetailId(null)}
+      />
       {hasPermission('biz:commission:settle') ? (
         <Card title="月度结算">
           <form
@@ -490,6 +505,7 @@ export function CommissionWorkspace() {
             <Field label="计算模式">
               <Select {...register('mode')}>
                 <option value="PERCENT">按比例</option>
+                <option value="TIERED">单行超额阶梯</option>
                 <option value="FIXED">每单位固定金额</option>
               </Select>
             </Field>
@@ -502,14 +518,51 @@ export function CommissionWorkspace() {
               </Select>
             </Field>
             <Field
-              label={watch('mode') === 'PERCENT' ? '提成比例（%）' : '固定金额'}
+              label={watch('mode') === 'FIXED' ? '固定金额' : '基础提成比例（%）'}
               required
               error={errors.value?.message}
             >
-              <Input inputMode="decimal" {...register('value')} />
+              <Input
+                type="text"
+                inputMode="decimal"
+                invalid={!!errors.value}
+                {...register('value')}
+                onInput={filterDecimal}
+              />
             </Field>
+            {watch('mode') === 'TIERED' && (
+              <>
+                <Field label="分档门槛（元）" required error={errors.tierThreshold?.message}>
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    invalid={!!errors.tierThreshold}
+                    {...register('tierThreshold')}
+                    onInput={filterDecimal}
+                  />
+                </Field>
+                <Field label="超额部分比例（%）" required error={errors.tierRate?.message}>
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    invalid={!!errors.tierRate}
+                    {...register('tierRate')}
+                    onInput={filterDecimal}
+                  />
+                </Field>
+                <p className="self-center text-xs text-zinc-500">
+                  每个服务或商品行、每笔充值分别计算。门槛以内按基础比例，超出部分按超额比例，再分给主助。
+                </p>
+              </>
+            )}
             <Field label="助理份额（%）" error={errors.assistantShare?.message}>
-              <Input inputMode="decimal" {...register('assistantShare')} />
+              <Input
+                type="text"
+                inputMode="decimal"
+                invalid={!!errors.assistantShare}
+                {...register('assistantShare')}
+                onInput={filterDecimal}
+              />
             </Field>
             <Field label="退款政策">
               <Select {...register('refundClawback', { valueAsNumber: true })}>
@@ -532,9 +585,16 @@ export function CommissionWorkspace() {
               >
                 <span>
                   {rule.name} · {SOURCE[rule.sourceType]} ·{' '}
-                  {rule.mode === 'PERCENT'
-                    ? `${Number(rule.rate ?? 0) * 100}%`
-                    : formatCurrency(rule.fixedAmount)}
+                  {rule.mode === 'TIERED'
+                    ? formatCurrency(rule.tierThreshold) +
+                      ' 以内 ' +
+                      Number((Number(rule.rate) * 100).toFixed(2)) +
+                      '%，超出部分 ' +
+                      Number((Number(rule.tierRate) * 100).toFixed(2)) +
+                      '%'
+                    : rule.mode === 'PERCENT'
+                      ? `${Number(rule.rate ?? 0) * 100}%`
+                      : formatCurrency(rule.fixedAmount)}
                 </span>
                 <Badge>
                   {rule.status === 'PUBLISHED' ? '已发布' : '草稿'} v{rule.versionNo}

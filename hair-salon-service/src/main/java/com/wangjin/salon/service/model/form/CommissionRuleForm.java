@@ -19,12 +19,18 @@ public class CommissionRuleForm {
     private Long staffId;
     @Schema(description = "具体项目ID，空表示业务默认") @Positive(message = "项目ID不正确")
     private Long itemId;
-    @Schema(description = "计算模式：PERCENT/FIXED") @NotBlank(message = "计算模式不能为空") @Pattern(regexp = "PERCENT|FIXED", message = "计算模式不正确")
+    @Schema(description = "计算模式：PERCENT/FIXED/TIERED") @NotBlank(message = "计算模式不能为空") @Pattern(regexp = "PERCENT|FIXED|TIERED", message = "计算模式不正确")
     private String mode;
     @Schema(description = "基数：LABOR独立劳动基数/NET净值") @NotBlank(message = "基数类型不能为空") @Pattern(regexp = "LABOR|NET", message = "基数类型不正确")
     private String basis;
     @Schema(description = "提成比例，0.2表示20%") @DecimalMin(value = "0", message = "提成比例不能为负数") @DecimalMax(value = "1", message = "提成比例不能超过100%") @Digits(integer = 1, fraction = 6, message = "提成比例最多六位小数")
     private BigDecimal rate;
+    @Schema(description = "单行或单笔提成分档门槛")
+    @Positive(message = "门槛须大于零") @Digits(integer = 9, fraction = 2, message = "门槛最多两位小数")
+    private BigDecimal tierThreshold;
+    @Schema(description = "超过门槛部分的提成比例")
+    @DecimalMin("0") @DecimalMax(value = "1", message = "提成比例不能超过100%") @Digits(integer = 1, fraction = 6)
+    private BigDecimal tierRate;
     @Schema(description = "固定提成（每单位）") @DecimalMin(value = "0", message = "固定提成不能为负数") @Digits(integer = 9, fraction = 2, message = "固定提成最多两位小数")
     private BigDecimal fixedAmount;
     @Schema(description = "助理份额，主员工为1减此值") @NotNull(message = "助理份额不能为空") @DecimalMin(value = "0", message = "助理份额不能为负数") @DecimalMax(value = "1", message = "助理份额不能超过100%")

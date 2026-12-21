@@ -2,6 +2,8 @@
 
 ## 最近更新（2026-12-21）
 
+- 提成规则 TIERED 使用 tierThreshold、rate、tierRate。POST `/api/v1/commissions/{id}/resolve` 复用 `biz:commission:settle`，补录缺失归属或金额，需填写依据，已有关联反向行时拒绝。
+
 - GET `/api/v1/finance/issues/page` 复用财务日结查看权限和门店日期范围。核查支付、储值、充值批次和原始计提。涉及金额只定位核对项，禁止累加认定损失。
 
 - `/trade/douyin` 收银中心抖音核销。接口前缀 `/api/v1/douyin-vouchers`，GET /page 用 biz:douyin:list，POST /prepare、/{id}/verify、/{id}/check 用 biz:douyin:verify，POST /{id}/cancel 用 biz:douyin:cancel。核销写操作需启用员工与在店绑定，员工小程序可复用扫码查验接口。GET /options、POST /{id}/bind 用 biz:douyin:bind，verify 提交 planId、staffId、assistantId。POSTING/REVERSING 通过 check 补记本地订单。POST /{id}/settle 用 biz:douyin:settle，逐券核对到账。配置和演示见 docs/business-verification.md。

@@ -1,3 +1,4 @@
+import { CommissionResolution } from './CommissionResolution';
 import { useEffect, useState } from 'react';
 import type { CommissionRecord } from '../model/commissionTypes';
 import { commissionApi } from '@/shared/api/modules/commissionApi';
@@ -13,9 +14,11 @@ import { useAuthStore } from '@/store/useAuthStore';
 /** 使用受权限约束的详情接口回钻台账与原订单，原记录保持只读。 */
 export function CommissionDetailDrawer({
   id,
+  onResolved,
   onClose,
 }: {
   id: string | null;
+  onResolved: () => void;
   onClose: () => void;
 }) {
   const [row, setRow] = useState<CommissionRecord | null>(null);
@@ -70,6 +73,11 @@ export function CommissionDetailDrawer({
               label="本条应计提成"
               value={row.commissionAmount == null ? '待确定' : formatCurrency(row.commissionAmount)}
             />
+            {hasPermission('biz:commission:settle') &&
+              row.direction === 'ACCRUAL' &&
+              ['NEEDS_RULE', 'NEEDS_STAFF'].includes(row.status) && (
+                <CommissionResolution key={row.id} row={row} saved={onResolved} />
+              )}
             <Card
               title="成交与调整依据"
               extra={
@@ -110,7 +118,14 @@ export function CommissionDetailDrawer({
                   ['分配份额', `${Number(row.share) * 100}%`],
                   ['业绩面额', formatCurrency(row.faceAmount)],
                   ['劳动基数（分摊前）', formatCurrency(row.laborBasis)],
-                  ['规则版本', row.ruleVersion == null ? '待配置' : `v${row.ruleVersion}`],
+                  [
+                    '规则版本',
+                    row.ruleVersion == null
+                      ? row.reason?.startsWith('人工核定')
+                        ? '人工核定'
+                        : '待配置'
+                      : `v${row.ruleVersion}`,
+                  ],
                   ['经营净值', row.netBasis == null ? '待确认' : formatCurrency(row.netBasis)],
                   ['调整原因', row.reason || '暂无'],
                   [

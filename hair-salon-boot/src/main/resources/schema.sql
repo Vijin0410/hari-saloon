@@ -2237,3 +2237,9 @@ COMMENT ON COLUMN salon_agenda.walk_in IS '是否为现场散客接待';
 -- 2026-12-18 散客接待取消原因。依赖 salon_agenda，历史记录不回填。
 ALTER TABLE salon_agenda ADD COLUMN IF NOT EXISTS cancel_reason varchar(120);
 COMMENT ON COLUMN salon_agenda.cancel_reason IS '日程取消原因';
+
+ALTER TABLE salon_commission_rule ADD COLUMN IF NOT EXISTS tier_threshold numeric(12,2);
+ALTER TABLE salon_commission_rule ADD COLUMN IF NOT EXISTS tier_rate numeric(12,6);
+COMMENT ON COLUMN salon_commission_rule.mode IS '计算模式（PERCENT/FIXED/TIERED）';
+COMMENT ON COLUMN salon_commission_rule.tier_threshold IS '单行或单笔提成分档门槛';
+COMMENT ON COLUMN salon_commission_rule.tier_rate IS '超过门槛部分的提成比例';

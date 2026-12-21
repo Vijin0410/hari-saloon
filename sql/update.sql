@@ -450,3 +450,12 @@ SELECT DISTINCT rm.role_id,m.id,1 FROM sys_role_menu rm CROSS JOIN sys_menu m
 WHERE rm.menu_id IN (281,282) AND rm.type=1 AND m.id IN (284,285) AND m.deleted=0
 ON CONFLICT (role_id,menu_id,type) DO NOTHING;
 COMMIT;
+
+-- 2026-12-21 单行阶梯提成。依赖 salon_commission_rule，已有规则保留原计算模式。
+BEGIN;
+ALTER TABLE salon_commission_rule ADD COLUMN IF NOT EXISTS tier_threshold numeric(12,2);
+ALTER TABLE salon_commission_rule ADD COLUMN IF NOT EXISTS tier_rate numeric(12,6);
+COMMENT ON COLUMN salon_commission_rule.mode IS '计算模式（PERCENT/FIXED/TIERED）';
+COMMENT ON COLUMN salon_commission_rule.tier_threshold IS '单行或单笔提成分档门槛';
+COMMENT ON COLUMN salon_commission_rule.tier_rate IS '超过门槛部分的提成比例';
+COMMIT;

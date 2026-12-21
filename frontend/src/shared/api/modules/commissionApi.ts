@@ -46,6 +46,12 @@ export const commissionApi = {
   detail(id: EntityId): Promise<CommissionRecord> {
     return get(`/v1/commissions/${id}/detail`);
   },
+  resolve(
+    id: EntityId,
+    payload: { staffId: string; amount: string; reason: string },
+  ): Promise<void> {
+    return post(`/v1/commissions/${id}/resolve`, payload);
+  },
   confirm(id: EntityId): Promise<void> {
     return post(`/v1/commissions/${id}/confirm`, {});
   },

@@ -19,6 +19,7 @@ public interface CommissionService {
     CommissionReportVO report(CommissionQuery query);
     List<CommissionRecordVO> exportRecords(CommissionQuery query);
     CommissionRecordVO detail(Long id);
+    void resolve(Long id, CommissionResolveForm form);
     void confirm(Long recordId);
     Long settle(CommissionSettlementForm form);
 }

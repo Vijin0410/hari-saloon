@@ -427,3 +427,26 @@ BEGIN;
 ALTER TABLE salon_agenda ADD COLUMN IF NOT EXISTS cancel_reason varchar(120);
 COMMENT ON COLUMN salon_agenda.cancel_reason IS '日程取消原因';
 COMMIT;
+
+BEGIN;
+-- 2026-12-21 月历排班。依赖 salon_agenda，新增整日休息和请假类型，保留原班次和预约，沿用管理班次权限。
+ALTER TABLE salon_agenda DROP CONSTRAINT IF EXISTS salon_agenda_kind_check;
+ALTER TABLE salon_agenda ADD CONSTRAINT salon_agenda_kind_check CHECK (kind IN ('SHIFT','BOOK','REST','LEAVE'));
+COMMENT ON COLUMN salon_agenda.kind IS '日程类型 SHIFT 班次、BOOK 预约或接待、REST 休息、LEAVE 请假';
+COMMIT;
+
+-- 2026-12-21 拆分员工排班和预约接待。依赖日程菜单 280—283，继承原查看日程角色，保留管理班次权限。
+BEGIN;
+UPDATE sys_menu SET meta=jsonb_set(meta::jsonb,'{title}','"预约接待"')::text WHERE id=280 AND name='agenda';
+INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
+SELECT v.*,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
+ (284,20,'roster',1,'roster','biz/roster/index','0,20','{"title":"员工排班","icon":"calendar","rank":5,"showLink":true}',NULL),
+ (285,284,'rosterList',4,NULL,NULL,'0,20,284','{"title":"查看班表"}','biz:roster:list')
+) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
+ON CONFLICT (id) DO NOTHING;
+UPDATE sys_menu SET parent_id=284,tree_path='0,20,284' WHERE perm='biz:agenda:shift' AND id=282;
+INSERT INTO sys_role_menu(role_id,menu_id,type)
+SELECT DISTINCT rm.role_id,m.id,1 FROM sys_role_menu rm CROSS JOIN sys_menu m
+WHERE rm.menu_id IN (281,282) AND rm.type=1 AND m.id IN (284,285) AND m.deleted=0
+ON CONFLICT (role_id,menu_id,type) DO NOTHING;
+COMMIT;

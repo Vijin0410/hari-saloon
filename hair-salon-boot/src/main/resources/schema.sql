@@ -2063,7 +2063,7 @@ CREATE TABLE IF NOT EXISTS salon_agenda (
     work_day date NOT NULL,
     start_at time NOT NULL,
     end_at time NOT NULL,
-    kind varchar(12) NOT NULL CHECK(kind IN ('SHIFT','BOOK')),
+    kind varchar(12) NOT NULL CHECK(kind IN ('SHIFT','BOOK','REST','LEAVE')),
     state varchar(12) NOT NULL DEFAULT 'ACTIVE',
     service_id bigint,
     guest varchar(40),
@@ -2080,7 +2080,7 @@ COMMENT ON COLUMN salon_agenda.staff_id IS '员工ID';
 COMMENT ON COLUMN salon_agenda.work_day IS '营业日';
 COMMENT ON COLUMN salon_agenda.start_at IS '开始时间';
 COMMENT ON COLUMN salon_agenda.end_at IS '结束时间';
-COMMENT ON COLUMN salon_agenda.kind IS '日程类型';
+COMMENT ON COLUMN salon_agenda.kind IS '日程类型 SHIFT 班次、BOOK 预约或接待、REST 休息、LEAVE 请假';
 COMMENT ON COLUMN salon_agenda.state IS '日程状态';
 COMMENT ON COLUMN salon_agenda.service_id IS '服务项目ID';
 COMMENT ON COLUMN salon_agenda.guest IS '顾客称呼';

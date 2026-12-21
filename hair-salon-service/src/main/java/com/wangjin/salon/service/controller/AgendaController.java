@@ -3,7 +3,9 @@ package com.wangjin.salon.service.controller;
 import com.wangjin.common.result.Result;
 import com.wangjin.salon.service.model.form.*;
 import com.wangjin.salon.service.model.query.AgendaQuery;
+import com.wangjin.salon.service.model.query.RosterQuery;
 import com.wangjin.salon.service.model.vo.AgendaVO;
+import com.wangjin.salon.service.model.vo.RosterVO;
 import com.wangjin.salon.service.service.AgendaService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -12,7 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
-@Tag(name="排班与预约")
+@Tag(name="员工排班和预约接待")
 @RestController
 @RequestMapping("/api/v1/agenda")
 @RequiredArgsConstructor
@@ -24,6 +26,21 @@ public class AgendaController {
     @PreAuthorize("hasAuthority('biz:agenda:list')")
     public Result<AgendaVO> day(@Valid AgendaQuery query) {
         return Result.success(service.day(query));
+    }
+
+    @GetMapping("/month")
+    @Operation(summary = "查询门店月度班表")
+    @PreAuthorize("hasAuthority('biz:roster:list')")
+    public Result<RosterVO> month(@Valid RosterQuery query) {
+        return Result.success(service.month(query));
+    }
+
+    @PostMapping("/roster/add")
+    @Operation(summary = "批量设置员工日班表、休息与请假")
+    @PreAuthorize("hasAuthority('biz:agenda:shift')")
+    public Result<Void> roster(@Valid @RequestBody RosterForm form) {
+        service.roster(form);
+        return Result.judge(true);
     }
 
     @PostMapping("/shift/add")

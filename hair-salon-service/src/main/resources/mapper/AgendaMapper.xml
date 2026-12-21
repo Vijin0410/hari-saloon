@@ -32,6 +32,42 @@
     <select id="services" resultType="com.wangjin.salon.service.model.vo.AgendaOptionVO">
         SELECT id,name,duration FROM salon_service WHERE tenant_id=#{t} AND deleted=0 AND status=1 AND duration BETWEEN 1 AND 720 ORDER BY sort,id
     </select>
+    <!-- 月历和冲突检查都不读取顾客姓名、联系方式或服务内容。 -->
+    <sql id="rosterColumns">
+        id,store_id,staff_id,work_day,kind,state,
+        to_char(start_at,'HH24:MI') start_at,to_char(end_at,'HH24:MI') end_at
+    </sql>
+    <sql id="idList">
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </sql>
+    <select id="month" resultType="com.wangjin.salon.service.model.vo.AgendaEntryVO">
+        SELECT <include refid="rosterColumns"/> FROM salon_agenda
+        WHERE tenant_id=#{t} AND store_id=#{store} AND kind!='BOOK' AND state='ACTIVE'
+            AND work_day &gt;= #{first} AND work_day &lt; #{next}
+        ORDER BY work_day,staff_id,start_at
+    </select>
+    <!-- 统一按员工ID顺序加锁，与单日预约及散客写入互斥。 -->
+    <select id="lockTeam" resultType="long">
+        SELECT id FROM sys_user WHERE tenant_id=#{t} AND status=1 AND deleted=0
+            AND id IN <include refid="idList"/> ORDER BY id FOR UPDATE
+    </select>
+    <select id="occupied" resultType="com.wangjin.salon.service.model.vo.AgendaEntryVO">
+        SELECT <include refid="rosterColumns"/> FROM salon_agenda
+        WHERE tenant_id=#{t} AND staff_id IN <include refid="idList"/> AND state IN ('ACTIVE','DONE')
+            AND work_day &gt;= #{first} AND work_day &lt; #{next}
+    </select>
+    <update id="retire">
+        UPDATE salon_agenda SET state='REMOVED',version=version+1
+        WHERE tenant_id=#{t} AND store_id=#{store} AND state='ACTIVE' AND kind!='BOOK'
+            AND id IN <include refid="idList"/>
+    </update>
+    <insert id="addRoster">
+        INSERT INTO salon_agenda(id,tenant_id,store_id,staff_id,work_day,kind,start_at,end_at,create_by)
+        VALUES <foreach collection="rows" item="r" separator=",">
+            (#{r.id},#{t},#{store},#{r.staffId},#{r.workDay},#{r.kind},
+            CAST(#{r.startAt} AS time),CAST(#{r.endAt} AS time),#{user})
+        </foreach>
+    </insert>
     <select id="lockStaff" resultType="long">
         SELECT id FROM sys_user WHERE tenant_id=#{t} AND id=#{staff} FOR UPDATE
     </select>

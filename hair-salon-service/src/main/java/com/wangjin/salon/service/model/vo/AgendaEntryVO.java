@@ -10,6 +10,8 @@ import java.time.LocalDate;
 public class AgendaEntryVO {
     @Schema(description = "日程ID")
     private Long id;
+    @Schema(description = "班表所属门店ID")
+    private Long storeId;
     @Schema(description = "员工ID")
     private Long staffId;
     @Schema(description = "员工姓名")

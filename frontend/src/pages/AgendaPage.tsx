@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { gaps, finish } from '@/features/agenda/model/availability';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { CalendarPlus, Clock3 } from 'lucide-react';
+import { Clock3 } from 'lucide-react';
 import { agendaApi as api } from '@/shared/api/modules/agendaApi';
 import { storeApi } from '@/shared/api/modules/systemApi';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -27,11 +27,9 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 const today = () =>
   new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const labels = {
-  shift: '添加班次',
   book: '登记预约',
   'walk-in': '接待散客',
   move: '调整时间',
-  remove: '移除班次',
   cancel: '取消预约',
   done: '完成预约',
   contacted: '标记已联系',
@@ -47,7 +45,6 @@ export function AgendaPage() {
   const [version, refresh] = useState(0);
   const can = useAuthStore((s) => s.hasPermission);
   const book = can('biz:agenda:book');
-  const shift = can('biz:agenda:shift');
   useEffect(() => {
     let live = true;
     storeApi
@@ -109,20 +106,11 @@ export function AgendaPage() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold">排班与预约</h1>
+          <h1 className="text-xl font-semibold">预约接待</h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
             按服务时长安排到店时间 · 每 15 分钟一个起始时段
           </p>
         </div>
-        {shift && (
-          <Button
-            disabled={!data || !date}
-            icon={<CalendarPlus size={16} />}
-            onClick={() => setEdit({ action: 'shift' })}
-          >
-            添加班次
-          </Button>
-        )}
       </div>
       <Card>
         <div className="flex flex-wrap items-end gap-3">
@@ -350,19 +338,16 @@ export function AgendaPage() {
                     .map((row) => (
                       <span className="text-sm" key={row.id}>
                         {row.startAt} – {row.endAt}{' '}
-                        {shift && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setEdit({ action: 'remove', row })}
-                          >
-                            移除
-                          </Button>
-                        )}
                       </span>
                     ))}
                   {!data.entries.some((r) => r.staffId === u.id && r.kind === 'SHIFT') && (
-                    <Badge>未排班</Badge>
+                    <Badge>
+                      {data.entries.some((r) => r.staffId === u.id && r.kind === 'LEAVE')
+                        ? '请假'
+                        : data.entries.some((r) => r.staffId === u.id && r.kind === 'REST')
+                          ? '休息'
+                          : '未排班'}
+                    </Badge>
                   )}
                 </div>
                 {data.entries.some((r) => r.staffId === u.id && r.kind === 'SHIFT') && (
@@ -452,7 +437,6 @@ function Editor({
       staffId,
       workDay: date,
       startAt: action === 'move' ? '' : (edit.startAt ?? '09:00'),
-      endAt: '18:00',
       guest: '',
       phone: '',
       reason: '',
@@ -496,19 +480,17 @@ function Editor({
           try {
             const common = { staffId: v.staffId, workDay: v.workDay, startAt: v.startAt };
             const body =
-              action === 'shift'
-                ? { ...common, endAt: v.endAt }
-                : action === 'walk-in'
-                  ? { staffId: v.staffId, serviceId: service }
-                  : action === 'book'
-                    ? { ...common, serviceId: service, guest: v.guest, phone: v.phone }
-                    : action === 'contacted'
-                      ? {}
-                      : {
-                          version: row?.version,
-                          reason: v.reason || labels[action],
-                          ...(action === 'move' ? { workDay: v.workDay, startAt: v.startAt } : {}),
-                        };
+              action === 'walk-in'
+                ? { staffId: v.staffId, serviceId: service }
+                : action === 'book'
+                  ? { ...common, serviceId: service, guest: v.guest, phone: v.phone }
+                  : action === 'contacted'
+                    ? {}
+                    : {
+                        version: row?.version,
+                        reason: v.reason || labels[action],
+                        ...(action === 'move' ? { workDay: v.workDay, startAt: v.startAt } : {}),
+                      };
             await api.save(edit, store, body);
             saved(v.workDay);
           } catch (e) {
@@ -536,25 +518,6 @@ function Editor({
           <p className="text-sm">
             从确认时开始占用服务时段，无需填写手机号。完成接待后仍需在收银台结账。
           </p>
-        )}
-        {action === 'shift' && (
-          <>
-            <Field label="排班员工" error={errors.staffId?.message}>
-              <Select invalid={!!errors.staffId} {...register('staffId')}>
-                {data.staff.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="上班" error={errors.startAt?.message}>
-              <Input type="time" invalid={!!errors.startAt} {...register('startAt')} />
-            </Field>
-            <Field label="下班" error={errors.endAt?.message}>
-              <Input type="time" invalid={!!errors.endAt} {...register('endAt')} />
-            </Field>
-          </>
         )}
         {action === 'book' && (
           <>
@@ -612,7 +575,7 @@ function Editor({
         <Button
           disabled={action === 'move' && !slots.length}
           type="submit"
-          variant={action === 'cancel' || action === 'remove' ? 'danger' : 'primary'}
+          variant={action === 'cancel' ? 'danger' : 'primary'}
           loading={isSubmitting}
         >
           确认{actionLabel(action, row)}

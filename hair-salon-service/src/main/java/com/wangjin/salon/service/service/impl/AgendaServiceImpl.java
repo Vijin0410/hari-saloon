@@ -7,6 +7,7 @@ import com.wangjin.salon.service.converter.AgendaConverter;
 import com.wangjin.salon.service.mapper.*;
 import com.wangjin.salon.service.model.form.*;
 import com.wangjin.salon.service.model.query.AgendaQuery;
+import com.wangjin.salon.service.model.query.RosterQuery;
 import com.wangjin.salon.service.model.vo.*;
 import com.wangjin.salon.service.service.*;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,73 @@ public class AgendaServiceImpl implements AgendaService {
                 || !permission.canAccessStore(storeId) || !Integer.valueOf(1).equals(store.getStatus()))
             throw new BizException("门店不可用或无权限");
         return t;
+    }
+
+    @Override
+    public RosterVO month(RosterQuery query) {
+        Long store = query.getStoreId(), t = tenant(store);
+        var first = query.getDate().withDayOfMonth(1);
+        return new RosterVO(LocalDate.now(ZONE), mapper.staff(t, store),
+                mapper.month(t, store, first, first.plusMonths(1)));
+    }
+
+    private record StaffDate(Long id, LocalDate date) {}
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void roster(RosterForm form) {
+        Long store = form.storeId(), t = tenant(store);
+        var first = form.days().get(0).workDay().withDayOfMonth(1);
+        var next = first.plusMonths(1);
+        var staff = form.days().stream().map(RosterForm.Day::staffId).distinct().sorted().toList();
+        var names = mapper.staff(t, store).stream().collect(Collectors.toMap(AgendaOptionVO::getId, AgendaOptionVO::getName));
+        if (!names.keySet().containsAll(staff) || !mapper.lockTeam(t, staff).equals(staff))
+            throw new BizException("请选择本店在职员工");
+        var occupied = mapper.occupied(t, staff, first, next).stream()
+                .collect(Collectors.groupingBy(r -> new StaffDate(r.getStaffId(), r.getWorkDay())));
+        var seen = new HashSet<StaffDate>();
+        var remove = new ArrayList<Long>();
+        var insert = new ArrayList<AgendaEntryVO>();
+        var today = LocalDate.now(ZONE);
+        for (var day : form.days()) {
+            var key = new StaffDate(day.staffId(), day.workDay());
+            String label = names.get(day.staffId()) + " " + day.workDay() + " ";
+            if (day.workDay().isBefore(today) || day.workDay().isBefore(first) || !day.workDay().isBefore(next)
+                    || !seen.add(key)) throw new BizException(label + "不能排过去、跨月或重复的日期");
+            var periods = day.periods().stream().sorted(Comparator.comparing(RosterForm.Period::startAt)).toList();
+            if ("SHIFT".equals(day.kind()) == periods.isEmpty()) throw new BizException(label + "请核对班次和时间");
+            String end = "";
+            for (var period : periods) {
+                if (period.startAt().compareTo(end) < 0 || period.startAt().compareTo(period.endAt()) >= 0)
+                    throw new BizException(label + "工作时段不能重叠，结束须晚于开始");
+                end = period.endAt();
+            }
+            var original = new ArrayList<Long>();
+            for (var row : occupied.getOrDefault(key, List.of())) {
+                if (!store.equals(row.getStoreId())) {
+                    if (!"CLEAR".equals(day.kind()) && (periods.isEmpty() || periods.stream().anyMatch(slot ->
+                            slot.startAt().compareTo(row.getEndAt()) < 0 && slot.endAt().compareTo(row.getStartAt()) > 0)))
+                        throw new BizException(label + "与其他门店日程冲突");
+                } else if ("BOOK".equals(row.getKind())) {
+                    if (periods.stream().noneMatch(slot -> slot.startAt().compareTo(row.getStartAt()) <= 0
+                            && slot.endAt().compareTo(row.getEndAt()) >= 0))
+                        throw new BizException(label + row.getStartAt() + "–" + row.getEndAt() + " 已有预约或接待，请先调整");
+                } else original.add(row.getId());
+            }
+            if (!original.stream().sorted().toList().equals(day.previous().stream().sorted().toList()))
+                throw new BizException(label + "班表已更新，请刷新后重试");
+            remove.addAll(original);
+            if ("CLEAR".equals(day.kind())) continue;
+            // 休息、请假占用整日，沿用日程的半开区间，只有 SHIFT 可提供预约。
+            if (periods.isEmpty()) periods = List.of(new RosterForm.Period("00:00", "23:59"));
+            for (var period : periods) insert.add(converter.roster(day, period, IdUtil.getSnowflakeNextId()));
+        }
+        for (int start = 0; start < remove.size(); start += 500) {
+            var batch = remove.subList(start, Math.min(start + 500, remove.size()));
+            if (mapper.retire(t, store, batch) != batch.size()) throw new BizException("班表已变更，请刷新");
+        }
+        for (int start = 0; start < insert.size(); start += 200)
+            mapper.addRoster(t, store, SecurityUtils.getUserId(), insert.subList(start, Math.min(start + 200, insert.size())));
     }
 
     private int duration(List<AgendaOptionVO> services, Long id) {
@@ -188,7 +256,10 @@ public class AgendaServiceImpl implements AgendaService {
         String original=row.getWorkDay()+" "+row.getStartAt();
         if ("SHIFT".equals(row.getKind())) {
             if (!"REMOVE".equals(action) || mapper.conflicts(t,row)>0) throw new BizException("请先处理班次内的预约");
+            if (row.getWorkDay().isBefore(LocalDate.now(ZONE))) throw new BizException("不能移除过去的班次");
             row.setState("REMOVED");
+        } else if (!"BOOK".equals(row.getKind())) {
+            throw new BizException("请前往员工排班修改值班状态");
         } else if ("MOVE".equals(action) && !row.isWalkIn()) {
             if (form.getWorkDay()==null || form.getStartAt()==null || original.equals(form.getWorkDay()+" "+form.getStartAt()))
                 throw new BizException("请选择新的预约时间");

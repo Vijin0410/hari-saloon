@@ -1,4 +1,4 @@
-import { CalendarDays } from 'lucide-react';
+import { CalendarDays, CalendarRange } from 'lucide-react';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -81,6 +81,7 @@ const frontendPathByPermission: Record<string, string> = {
   'biz:report:list': '/biz/reports',
   'biz:cost:list': '/finance/month-cost',
   'biz:agenda:list': '/trade/agenda',
+  'biz:roster:list': '/trade/roster',
   'biz:douyin:list': '/trade/douyin',
   'biz:myWork:list': '/my-work',
   'biz:commission:list': '/finance/commissions',
@@ -112,6 +113,7 @@ const iconByPermission: Record<string, IconType> = {
   'biz:report:list': ClipboardList,
   'biz:cost:list': Wallet,
   'biz:agenda:list': CalendarDays,
+  'biz:roster:list': CalendarRange,
   'biz:douyin:list': Ticket,
   'biz:myWork:list': Scissors,
   'biz:commission:list': Users,

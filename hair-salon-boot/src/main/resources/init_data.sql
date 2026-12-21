@@ -491,9 +491,11 @@ WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id AND m.name=v.name AND
 
 INSERT INTO sys_menu(id,parent_id,name,type,path,component,tree_path,meta,perm,tenant_id,create_by,create_time,deleted)
 SELECT v.*,1,0,CURRENT_TIMESTAMP,0 FROM (VALUES
- (280::bigint,20::bigint,'agenda',1,'agenda','biz/agenda/index','0,20','{"title":"排班与预约","icon":"calendar","rank":4,"showLink":true}',NULL),
+ (280::bigint,20::bigint,'agenda',1,'agenda','biz/agenda/index','0,20','{"title":"预约接待","icon":"calendar","rank":4,"showLink":true}',NULL),
+ (284,20,'roster',1,'roster','biz/roster/index','0,20','{"title":"员工排班","icon":"calendar","rank":5,"showLink":true}',NULL),
+ (285,284,'rosterList',4,NULL,NULL,'0,20,284','{"title":"查看班表"}','biz:roster:list'),
  (281,280,'agendaList',4,NULL,NULL,'0,20,280','{"title":"查看日程"}','biz:agenda:list'),
- (282,280,'agendaShift',4,NULL,NULL,'0,20,280','{"title":"管理班次"}','biz:agenda:shift'),
+ (282,284,'agendaShift',4,NULL,NULL,'0,20,284','{"title":"管理班次"}','biz:agenda:shift'),
  (283,280,'agendaBook',4,NULL,NULL,'0,20,280','{"title":"预约与通知"}','biz:agenda:book')
 ) v(id,parent_id,name,type,path,component,tree_path,meta,perm)
 WHERE NOT EXISTS (SELECT 1 FROM sys_menu m WHERE m.id=v.id AND m.name=v.name AND m.deleted=0);
@@ -597,6 +599,7 @@ WITH RECURSIVE selected(role_id, menu_id) AS (
           'biz:pay:reconcile:confirm',
           'biz:douyin:list',
           'biz:douyin:verify',
+          'biz:roster:list',
           'biz:agenda:list',
           'biz:agenda:book',
           'biz:myWork:list',
@@ -632,6 +635,7 @@ WITH RECURSIVE selected(role_id, menu_id) AS (
           'biz:recharge:view',
           'biz:douyin:list',
           'biz:douyin:verify',
+          'biz:roster:list',
           'biz:agenda:list',
           'biz:agenda:book',
           'biz:myWork:list',
